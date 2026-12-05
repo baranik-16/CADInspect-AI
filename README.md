@@ -53,3 +53,13 @@ Use `--thresholds configs/phase1.json` to set the documented defaults explicitly
 ## Phase 2 — Pretrained vision evidence
 
 Optional `--vision dino` or `--vision dino-sam` adds local DINOv2 patch similarity and SAM candidate geometry to the existing inspection reports. The default remains `--vision off`. Neural evidence does not change Phase 1 labels until calibrated fusion is implemented. See [Phase 2 setup and limitations](docs/phase2-vision.md) for Windows installation, smoke tests and output interpretation.
+
+## Phase 3 — Provisional hybrid fusion
+
+```powershell
+python -m pip install -r requirements-fusion.txt
+python -m pytest -q
+python -m backend.inspection.cli '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip' --vision dino-sam --device cuda --offline --fusion --out '.\outputs\inspection_fused'
+```
+
+Fusion is opt-in and preserves baseline decisions in the report. See [Phase 3 methodology and limits](docs/phase3-fusion.md). All reported similarities and assignment costs are heuristic evidence, not probabilities or certified physical measurements.

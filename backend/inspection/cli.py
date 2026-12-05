@@ -17,6 +17,7 @@ def main():
     parser.add_argument('--vision',choices=['off','dino','dino-sam'],default='off')
     parser.add_argument('--device',choices=['auto','cpu','cuda'],default='auto')
     parser.add_argument('--offline',action='store_true',help='Use cached model weights only')
+    parser.add_argument('--fusion',action='store_true',help='Enable provisional peer-relative evidence fusion')
     args=parser.parse_args()
     try:
         refs={}
@@ -29,7 +30,7 @@ def main():
         if args.vision!='off':
             from backend.inspection.detectors.vision import VisionEngine
             vision=VisionEngine(args.device,args.vision=='dino-sam',args.offline)
-        run(args.dataset,args.out,refs,thresholds,args.min_pixels,vision=vision)
+        run(args.dataset,args.out,refs,thresholds,args.min_pixels,vision=vision,fusion=args.fusion)
     except (ValueError,OSError,TypeError,ImportError,RuntimeError) as exc:
         print(f'Inspection error: {exc}',file=sys.stderr); return 1
     return 0
