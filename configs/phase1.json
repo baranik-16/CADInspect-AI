@@ -1,0 +1,11 @@
+{
+  "present_edge": 0.42,
+  "structural_edge": 0.65,
+  "present_range": 28.0,
+  "flat_range": 8.0,
+  "flat_edge": 0.18,
+  "peer_range_ratio": 0.5,
+  "peer_highlight_ratio": 0.35,
+  "anomaly_mae": 12.0,
+  "anomaly_changed_fraction": 0.2
+}

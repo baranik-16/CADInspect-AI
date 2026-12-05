@@ -1,0 +1,59 @@
+"""End-to-end Phase 1 CPU inspection; CAD-only is the default."""
+from collections import Counter
+from dataclasses import asdict
+from pathlib import Path
+import json
+import time
+import numpy as np
+from PIL import Image
+from backend.inspection.ingestion.dataset_loader import dataset_root,discover
+from backend.inspection.ingestion.mask_decoder import decode_mask,load_image
+from backend.inspection.components.extractor import extract_components
+from backend.inspection.registration.alignment import register,project_ids,align_reference
+from backend.inspection.detectors.classical_cv import inspect_component
+from backend.inspection.fusion.decision_engine import decide,Thresholds
+from backend.inspection.visualization.overlays import render
+from backend.inspection.analyze import write_csv
+
+
+def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_pixels=100):
+    references=references or {}; output.mkdir(parents=True,exist_ok=True); summary=[]
+    with dataset_root(source) as root:
+        assemblies=discover(root)
+        unknown=set(references)-{a.assembly_id for a in assemblies}
+        if unknown: raise ValueError(f'Unknown reference assembly: {sorted(unknown)}')
+        for ai,a in enumerate(assemblies,1):
+            ids=decode_mask(a.mask); cad,cad_valid=load_image(a.cad)
+            if cad.shape[:2]!=ids.shape: raise ValueError('CAD/mask dimensions differ')
+            components=extract_components(ids,a.specs,min_pixels)
+            ref_path=None; reference=ref_valid=None
+            if a.assembly_id in references:
+                ref_path=next((p for p in a.real_images if p.name==references[a.assembly_id]),None)
+                if ref_path is None: raise ValueError(f'Unknown reference image for {a.assembly_id}')
+                reference,ref_valid=load_image(ref_path)
+                if reference.shape!=cad.shape: raise ValueError('Reference/CAD dimensions differ')
+            for p in a.real_images:
+                start=time.perf_counter(); real,valid=load_image(p)
+                alignment=register(ids,real,valid); projected=project_ids(ids,alignment) if alignment.accepted else ids
+                aligned_ref=rv=None; ref_info=None
+                mode='cad_only'
+                if ref_path is not None and p!=ref_path and alignment.accepted:
+                    aligned_ref,rv,ref_info=align_reference(reference,ref_valid,real,valid)
+                    if aligned_ref is not None: mode='reference_assisted'
+                evidence=[inspect_component(projected,real,valid,c,aligned_ref,rv) for c in components] if alignment.accepted else [inspect_component(ids,real,np.zeros_like(valid),c) for c in components]
+                results=[decide(c,e,evidence,alignment,thresholds) for c,e in zip(components,evidence)]
+                counts=dict(Counter(r.status for r in results)); presence_counts=dict(Counter(r.presence for r in results))
+                overall='FAIL' if presence_counts.get('MISSING',0) else ('REVIEW' if any(r.status!='PRESENT' for r in results) else 'PASS')
+                out=output/f'assembly_{ai:02d}'/p.stem; out.mkdir(parents=True,exist_ok=True)
+                rows=[asdict(r) for r in results]
+                flat=[{**{k:v for k,v in r.items() if k!='evidence'},**{f'evidence_{k}':v for k,v in r['evidence'].items()}} for r in rows]
+                write_csv(out/'components.csv',flat)
+                Image.fromarray(render(cad,ids,results)).save(out/'cad_inspection.png')
+                if alignment.accepted: Image.fromarray(render(real,projected,results,physical=True)).save(out/'real_inspection.png')
+                else: Image.fromarray(real).save(out/'real_inspection.png')
+                rec={'assembly_id':a.assembly_id,'image':p.name,'mode':mode,'reference':ref_path.name if ref_path else None,'reference_alignment':ref_info,'alignment':asdict(alignment),'thresholds':asdict(thresholds),'min_pixels':min_pixels,'counts':counts,'presence_counts':presence_counts,'overall':overall,'elapsed_seconds':round(time.perf_counter()-start,3),'output_folder':f'assembly_{ai:02d}/{p.stem}'}
+                (out/'inspection.json').write_text(json.dumps({**rec,'components':rows},indent=2,allow_nan=False),encoding='utf-8')
+                summary.append(rec)
+                print(f'{a.assembly_id} / {p.name}: {overall} {counts} [{mode}]',flush=True)
+    (output/'summary.json').write_text(json.dumps(summary,indent=2,allow_nan=False),encoding='utf-8')
+    return summary

@@ -1,6 +1,6 @@
 # CADInspect AI
 
-Phase 0 — dataset analysis and component inventory. This release does not yet classify physical components as present or missing. It verifies the supplied inputs, extracts CAD geometry, renders stencil overlays and computes exploratory reference-image differences.
+Phase 1 — CAD-guided component inspection, building on Phase 0 dataset analysis and component inventory. The baseline uses structural and peer evidence, optionally augmented by reference-image changes.
 
 ## Windows 11 quick start
 
@@ -32,4 +32,20 @@ The supplied dataset was processed using the starter on Linux with Python 3.13.5
 
 ## Next milestone
 
-Phase 1: CAD-to-real registration quality assessment, classical structural inspection, independent CAD-only and reference-assisted modes, actual presence/absence/review classification and status overlays. See `docs/architecture.md` and `docs/dimensional-inspection.md` for proposed extensions.
+Phase 2: pretrained visual features and independently observed candidate masks. See `docs/architecture.md` and `docs/dimensional-inspection.md` for proposed extensions.
+
+## Phase 1 — CAD-guided structural inspection
+
+Phase 1 adds a CPU-only baseline. The original analysis CLI is unchanged. Run the commands below from the repository root with the existing virtual environment; no new dependencies are required.
+
+```powershell
+python -m pytest -q
+python -m backend.inspection.cli '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip' --out '.\outputs\inspection_cad_only'
+python -m backend.inspection.cli '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip' --reference 'AI_sample_CAD=BG_00.png' --out '.\outputs\inspection_reference'
+```
+
+Only run the reference-assisted example if you have reviewed BG_00.png as an appropriate reference candidate. The reference image itself is inspected in CAD-only mode. Any assembly without an explicit reference uses CAD-only mode. Failed reference registration also falls back to CAD-only; the report records this. The core does not use a filename or a stencil ID as a defect label.
+
+Each run produces a summary.json plus per-image inspection.json, components.csv, cad_inspection.png and real_inspection.png. Presence, visibility, anomaly and geometry statuses are distinct. Real overlays are projected CAD regions, not observed segmentation masks; absent, anomalous and uncertain regions use dashed outlines. Small or highly fragmented regions are recorded in CSV/JSON rather than cluttering the image. FAIL means at least one predicted missing part; REVIEW includes uncertain/anomalous/unobservable parts; PASS requires every part to be predicted present. None of these are certified industrial decisions.
+
+Use `--thresholds configs/phase1.json` to set the documented defaults explicitly; `--min-pixels` controls the low-resolution gate. See `docs/phase1-inspection.md` for evidence logic, registration constraints, test results and next steps.
