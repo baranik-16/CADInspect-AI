@@ -49,3 +49,7 @@ Only run the reference-assisted example if you have reviewed BG_00.png as an app
 Each run produces a summary.json plus per-image inspection.json, components.csv, cad_inspection.png and real_inspection.png. Presence, visibility, anomaly and geometry statuses are distinct. Real overlays are projected CAD regions, not observed segmentation masks; absent, anomalous and uncertain regions use dashed outlines. Small or highly fragmented regions are recorded in CSV/JSON rather than cluttering the image. FAIL means at least one predicted missing part; REVIEW includes uncertain/anomalous/unobservable parts; PASS requires every part to be predicted present. None of these are certified industrial decisions.
 
 Use `--thresholds configs/phase1.json` to set the documented defaults explicitly; `--min-pixels` controls the low-resolution gate. See `docs/phase1-inspection.md` for evidence logic, registration constraints, test results and next steps.
+
+## Phase 2 — Pretrained vision evidence
+
+Optional `--vision dino` or `--vision dino-sam` adds local DINOv2 patch similarity and SAM candidate geometry to the existing inspection reports. The default remains `--vision off`. Neural evidence does not change Phase 1 labels until calibrated fusion is implemented. See [Phase 2 setup and limitations](docs/phase2-vision.md) for Windows installation, smoke tests and output interpretation.

@@ -14,6 +14,9 @@ def main():
     parser.add_argument('--reference',action='append',default=[],metavar='ASSEMBLY=FILENAME',help='Explicit operator-selected known-good photo; repeat for each assembly')
     parser.add_argument('--thresholds',type=Path,help='Optional JSON overriding heuristic thresholds')
     parser.add_argument('--min-pixels',type=int,default=100)
+    parser.add_argument('--vision',choices=['off','dino','dino-sam'],default='off')
+    parser.add_argument('--device',choices=['auto','cpu','cuda'],default='auto')
+    parser.add_argument('--offline',action='store_true',help='Use cached model weights only')
     args=parser.parse_args()
     try:
         refs={}
@@ -22,8 +25,12 @@ def main():
             if not sep or not key or not value or key in refs: raise ValueError('Use unique ASSEMBLY=FILENAME references')
             refs[key]=value
         thresholds=Thresholds(**json.loads(args.thresholds.read_text(encoding='utf-8-sig'))) if args.thresholds else Thresholds()
-        run(args.dataset,args.out,refs,thresholds,args.min_pixels)
-    except (ValueError,OSError,TypeError) as exc:
+        vision=None
+        if args.vision!='off':
+            from backend.inspection.detectors.vision import VisionEngine
+            vision=VisionEngine(args.device,args.vision=='dino-sam',args.offline)
+        run(args.dataset,args.out,refs,thresholds,args.min_pixels,vision=vision)
+    except (ValueError,OSError,TypeError,ImportError,RuntimeError) as exc:
         print(f'Inspection error: {exc}',file=sys.stderr); return 1
     return 0
 

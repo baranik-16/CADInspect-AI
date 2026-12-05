@@ -16,7 +16,7 @@ from backend.inspection.visualization.overlays import render
 from backend.inspection.analyze import write_csv
 
 
-def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_pixels=100):
+def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_pixels=100, vision=None):
     references=references or {}; output.mkdir(parents=True,exist_ok=True); summary=[]
     with dataset_root(source) as root:
         assemblies=discover(root)
@@ -46,12 +46,30 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
                 overall='FAIL' if presence_counts.get('MISSING',0) else ('REVIEW' if any(r.status!='PRESENT' for r in results) else 'PASS')
                 out=output/f'assembly_{ai:02d}'/p.stem; out.mkdir(parents=True,exist_ok=True)
                 rows=[asdict(r) for r in results]
-                flat=[{**{k:v for k,v in r.items() if k!='evidence'},**{f'evidence_{k}':v for k,v in r['evidence'].items()}} for r in rows]
+                if vision is not None:
+                    transform=np.float32([[1,0,alignment.dx],[0,1,alignment.dy]])
+                    import cv2
+                    aligned_cad=cv2.warpAffine(cad,transform,(ids.shape[1],ids.shape[0])) if alignment.accepted else cad
+                    for row,e in zip(rows,evidence):
+                        if not alignment.accepted:
+                            row['vision']={'state':'SKIPPED','reason':'Registration rejected'}
+                        else:
+                            row['vision']=vision.inspect(aligned_cad,real,projected,valid,e,out/'vision'/str(e.stencil_id))
+                flat=[{**{k:v for k,v in r.items() if k not in ('evidence','vision')},**{f'evidence_{k}':v for k,v in r['evidence'].items()}} for r in rows]
+                if vision is not None:
+                    for f,row in zip(flat,rows):
+                        v=row['vision']; sam=v.get('sam') or {}
+                        for key in ('state','reason','aligned_cosine','local_cosine','patch_weight'):
+                            f['vision_'+key]=v.get(key)
+                        for key in ('expected_iou','predicted_mask_quality','valid_fraction','area_ratio','candidate_centroid_xy','candidate_bbox_xywh'):
+                            f['sam_'+key]=sam.get(key)
                 write_csv(out/'components.csv',flat)
                 Image.fromarray(render(cad,ids,results)).save(out/'cad_inspection.png')
                 if alignment.accepted: Image.fromarray(render(real,projected,results,physical=True)).save(out/'real_inspection.png')
                 else: Image.fromarray(real).save(out/'real_inspection.png')
                 rec={'assembly_id':a.assembly_id,'image':p.name,'mode':mode,'reference':ref_path.name if ref_path else None,'reference_alignment':ref_info,'alignment':asdict(alignment),'thresholds':asdict(thresholds),'min_pixels':min_pixels,'counts':counts,'presence_counts':presence_counts,'overall':overall,'elapsed_seconds':round(time.perf_counter()-start,3),'output_folder':f'assembly_{ai:02d}/{p.stem}'}
+                if vision is not None:
+                    rec['vision']={**vision.metadata(),'coverage':dict(Counter(r['vision']['state'] for r in rows))}
                 (out/'inspection.json').write_text(json.dumps({**rec,'components':rows},indent=2,allow_nan=False),encoding='utf-8')
                 summary.append(rec)
                 print(f'{a.assembly_id} / {p.name}: {overall} {counts} [{mode}]',flush=True)
