@@ -67,3 +67,7 @@ Fusion is opt-in and preserves baseline decisions in the report. See [Phase 3 me
 ## Phase 4 — Experimental synthetic data and supervised ML
 
 Use `python -m research.phase4 --help` for the source-review, generation, training and shadow-scoring commands. Install `requirements-ml.txt`. See [Phase 4 experiment guide](docs/phase4-ml.md) for exact PowerShell commands, reproducible evaluation, optional neural evidence and limitations. Models never override live inspection decisions. Synthetic metrics are not real-world accuracy.
+
+## Phase 5: adaptive verification
+
+Install `requirements-agent.txt`; use `--agent` and optionally `--agent-model outputs/phase4_ml/logistic.joblib`, `--vision dino-sam`, `--agent-budget 12`. See [adaptive verification](docs/phase5-agent.md) for commands and limitations. Previous inspection commands remain unchanged.

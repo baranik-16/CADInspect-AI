@@ -18,6 +18,10 @@ def main():
     parser.add_argument('--device',choices=['auto','cpu','cuda'],default='auto')
     parser.add_argument('--offline',action='store_true',help='Use cached model weights only')
     parser.add_argument('--fusion',action='store_true',help='Enable provisional peer-relative evidence fusion')
+    parser.add_argument('--agent',action='store_true',help='Enable adaptive inspection supervisor')
+    parser.add_argument('--agent-model',type=Path,help='Trusted local Phase 4 classical model')
+    parser.add_argument('--agent-budget',type=int,default=12,help='Maximum tool calls per image')
+    parser.add_argument('--agent-runtime',choices=['langgraph','python'],default='langgraph')
     args=parser.parse_args()
     try:
         refs={}
@@ -27,10 +31,21 @@ def main():
             refs[key]=value
         thresholds=Thresholds(**json.loads(args.thresholds.read_text(encoding='utf-8-sig'))) if args.thresholds else Thresholds()
         vision=None
-        if args.vision!='off':
+        agent=None
+        if args.agent:
+            if args.fusion: raise ValueError('--agent already includes guarded fusion; omit --fusion')
+            from backend.inspection.agents.supervisor import Supervisor, ShadowModel
+            from backend.inspection.detectors.vision import VisionEngine, SamSegmenter
+            def make_dino(): return VisionEngine(args.device,False,args.offline)
+            def make_sam():
+                import torch
+                device=('cuda' if torch.cuda.is_available() else 'cpu') if args.device=='auto' else args.device
+                return SamSegmenter(device,args.offline)
+            agent=Supervisor(ShadowModel(args.agent_model) if args.agent_model else None,make_dino if args.vision!='off' else None,make_sam if args.vision=='dino-sam' else None,args.agent_budget,args.agent_runtime)
+        elif args.vision!='off':
             from backend.inspection.detectors.vision import VisionEngine
             vision=VisionEngine(args.device,args.vision=='dino-sam',args.offline)
-        run(args.dataset,args.out,refs,thresholds,args.min_pixels,vision=vision,fusion=args.fusion)
+        run(args.dataset,args.out,refs,thresholds,args.min_pixels,vision=vision,fusion=args.fusion,agent=agent)
     except (ValueError,OSError,TypeError,ImportError,RuntimeError) as exc:
         print(f'Inspection error: {exc}',file=sys.stderr); return 1
     return 0

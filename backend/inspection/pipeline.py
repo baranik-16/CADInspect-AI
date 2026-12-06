@@ -16,7 +16,7 @@ from backend.inspection.visualization.overlays import render
 from backend.inspection.analyze import write_csv
 
 
-def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_pixels=100, vision=None, fusion=False):
+def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_pixels=100, vision=None, fusion=False, agent=None):
     references=references or {}; output.mkdir(parents=True,exist_ok=True); summary=[]
     with dataset_root(source) as root:
         assemblies=discover(root)
@@ -55,23 +55,36 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
                             row['vision']={'state':'SKIPPED','reason':'Registration rejected'}
                         else:
                             row['vision']=vision.inspect(aligned_cad,real,projected,valid,e,out/'vision'/str(e.stencil_id))
-                if fusion:
+                agent_report=None
+                if agent is not None:
+                    import cv2
+                    transform=np.float32([[1,0,alignment.dx],[0,1,alignment.dy]])
+                    aligned_cad=cv2.warpAffine(cad,transform,(ids.shape[1],ids.shape[0])) if alignment.accepted else cad
+                    results, graph, agent_report=agent.inspect(results,rows,aligned_cad,real,projected,valid,out,alignment.accepted)
+                    (out/'assembly_graph.json').write_text(json.dumps(graph,indent=2),encoding='utf-8')
+                    (out/'agent_trace.json').write_text(json.dumps(agent_report,indent=2,allow_nan=False),encoding='utf-8')
+                    counts=dict(Counter(r.status for r in results)); presence_counts=dict(Counter(r.presence for r in results))
+                    overall='FAIL' if presence_counts.get('MISSING',0) else ('REVIEW' if any(r.status!='PRESENT' for r in results) else 'PASS')
+                elif fusion:
                     from backend.inspection.fusion.hybrid import fuse
                     results, graph = fuse(results, rows)
                     (out/'assembly_graph.json').write_text(json.dumps(graph,indent=2),encoding='utf-8')
                     counts=dict(Counter(r.status for r in results)); presence_counts=dict(Counter(r.presence for r in results))
                     overall='FAIL' if presence_counts.get('MISSING',0) else ('REVIEW' if any(r.status!='PRESENT' for r in results) else 'PASS')
-                flat=[{**{k:v for k,v in r.items() if k not in ('evidence','vision','fusion')},**{f'evidence_{k}':v for k,v in r['evidence'].items()}} for r in rows]
-                if vision is not None:
+                flat=[{**{k:v for k,v in r.items() if k not in ('evidence','vision','fusion','agent')},**{f'evidence_{k}':v for k,v in r['evidence'].items()}} for r in rows]
+                if vision is not None or agent is not None:
                     for f,row in zip(flat,rows):
                         v=row['vision']; sam=v.get('sam') or {}
                         for key in ('state','reason','aligned_cosine','local_cosine','patch_weight'):
                             f['vision_'+key]=v.get(key)
                         for key in ('expected_iou','predicted_mask_quality','valid_fraction','area_ratio','candidate_centroid_xy','candidate_bbox_xywh'):
                             f['sam_'+key]=sam.get(key)
-                if fusion:
+                if fusion or agent is not None:
                     for f,row in zip(flat,rows):
                         f.update({f'fusion_{k}':v for k,v in row['fusion'].items()})
+                if agent is not None:
+                    for f,row in zip(flat,rows):
+                        audit=row['agent']; f.update(agent_baseline_presence=audit['baseline_presence'],agent_ml_prediction=audit['ml']['prediction'],agent_ml_score=audit['ml']['score'],agent_disagreement=audit['disagreement'],agent_review=audit['review'],agent_tools=','.join(audit['tools']))
                 write_csv(out/'components.csv',flat)
                 Image.fromarray(render(cad,ids,results)).save(out/'cad_inspection.png')
                 if alignment.accepted: Image.fromarray(render(real,projected,results,physical=True)).save(out/'real_inspection.png')
@@ -81,6 +94,7 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
                     rec['fusion']={'policy':'provisional_peer_relative','actions':dict(Counter(r['fusion']['action'] for r in rows))}
                 if vision is not None:
                     rec['vision']={**vision.metadata(),'coverage':dict(Counter(r['vision']['state'] for r in rows))}
+                if agent_report is not None: rec['agent']={k:v for k,v in agent_report.items() if k!='trace'}
                 (out/'inspection.json').write_text(json.dumps({**rec,'components':rows},indent=2,allow_nan=False),encoding='utf-8')
                 summary.append(rec)
                 print(f'{a.assembly_id} / {p.name}: {overall} {counts} [{mode}]',flush=True)
