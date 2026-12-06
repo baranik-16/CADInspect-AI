@@ -78,3 +78,7 @@ See [geometry methodology and production metrology architecture](docs/phase6-geo
 ### Phase 7 — Local API
 
 Install `requirements-api.txt`, then run `python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --workers 1`. Open `/docs` for Swagger UI. See [Phase 7 API guide](docs/phase7-api.md) for dataset registration, job polling, artifacts, review history and benchmark endpoints. Keep the API on loopback; it is a single-user development service without authentication.
+
+### Phase 8 — Inspection workstation
+
+The Next.js frontend lives in `frontend/`. It reads the Phase 7 API, not static demonstration data. Run Uvicorn on `127.0.0.1:8000`, then in another terminal run `npm install` and `npm run dev` from `frontend/`. Open `http://127.0.0.1:3000`. Use History to inspect previous completed runs without submitting another job. See `docs/phase8-workstation.md` for the verification checklist and current limitations.
