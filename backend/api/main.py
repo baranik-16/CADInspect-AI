@@ -16,6 +16,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.api.schemas import LocalDataset, RunRequest, RunRecord, ReviewRequest
 from backend.api.service import Service, MAX_UPLOAD, safe_path
 from backend.api.store import now
+from backend.copilot.service import Question, DocumentIndex, answer
 
 PROJECT = Path(__file__).resolve().parents[2]
 ORIGINS = ['http://localhost:3000','http://127.0.0.1:3000','http://localhost:8000','http://127.0.0.1:8000']
@@ -28,6 +29,7 @@ def create_app(project=PROJECT, storage=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.service=Service(project,storage)
+        app.state.document_index=DocumentIndex(project/'docs')
         try: yield
         finally: await run_in_threadpool(app.state.service.close)
 
@@ -182,6 +184,14 @@ def create_app(project=PROJECT, storage=None):
                 with p.open(encoding='utf-8-sig',newline='') as f: result[name]=list(csv.DictReader(f))
             else: result[name]=None
         return result
+    @app.post('/api/copilot/ask')
+    def copilot(body:Question):
+        try: return answer(svc().store,project,app.state.document_index,body)
+        except LookupError as exc: raise HTTPException(404,str(exc))
+
+    @app.get('/api/copilot/status')
+    def copilot_status():
+        return {'document_chunks':len(app.state.document_index.chunks),'local_model_configured':bool(os.getenv('CADINSPECT_OLLAMA_MODEL')),'retrieval':'SQL + sparse TF-IDF cosine','read_only':True}
     return app
 
 app=create_app()

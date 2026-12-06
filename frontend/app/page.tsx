@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent, ReactNode } from 'react';
 import { api, post, BASE, imagePath, artifactUrl, tally, filterComponents, fmt, display } from '../lib/api';
 import type { Dataset, Run, ImageRecord, ComponentDetail, Component, Data, Profile } from '../lib/api';
-const tabs = ['Overview', 'Inspection', 'Datasets', 'Geometry', 'Agent activity', 'Experiments', 'History', 'Diagnostics'] as const;
+import Copilot from './copilot';
+const tabs = ['Overview', 'Inspection', 'Datasets', 'Geometry', 'Agent activity', 'Experiments', 'History', 'Diagnostics', 'Copilot'] as const;
 type Tab = typeof tabs[number];
 const statuses = ['PRESENT', 'MISSING', 'ANOMALOUS', 'UNCERTAIN', 'NOT_VISIBLE'];
 const labels: Record<string, string> = { PRESENT: 'Present', MISSING: 'Missing', ANOMALOUS: 'Anomalous', UNCERTAIN: 'Uncertain', NOT_VISIBLE: 'Not visible' };
@@ -186,5 +187,6 @@ export default function Workstation() {
  {tab === 'Experiments' && <Panel title="Measured research results" meta={<select aria-label="Experiment" value={benchKey} onChange={e => setBenchKey(e.target.value)}>{['fusion', 'ml', 'agent', 'geometry', 'synthetic_geometry'].map(k => <option key={k}>{k}</option>)}</select>}><p className="hint">Historical CLI experiments. Synthetic scores are not real-world accuracy. Coverage is not accuracy. Single-run timings are not controlled benchmarks.</p><div className="body chart"><h3>{chartField.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ')}</h3>{chartRows.map((r, i) => <div className="chartrow" key={i}><span>{display(r.Experiment || r.defect || `${r.Configuration} / ${r.Model}`)}</span><div className="bartrack"><div style={{ width: `${Math.max(0, Number(r[chartField])) / chartMax * 100}%` }}/></div><b>{Number(r[chartField]).toFixed(3)}</b></div>)}</div><GridTable rows={bench[benchKey]}/></Panel>}
  {tab === 'History' && <Panel title="Persistent run history">{history}</Panel>}
  {tab === 'Diagnostics' && <Panel title="Runtime diagnostics" meta={<button onClick={() => api<Data>('/api/system').then(setSystem).catch(e => setError(String(e)))}>Refresh</button>}><div className="body"><KV data={system}/><p className="muted">Backend: {BASE}. Local single-user application; no authentication or public deployment.</p><a href={BASE + '/docs'} target="_blank" rel="noreferrer">Open API documentation ↗</a></div></Panel>}
+ {tab === 'Copilot' && <Copilot runs={runs} runId={runId} imageId={imageId}/>}
  <footer>CADInspect AI / Research workstation <span>Machine predictions require independent validation · Not certified metrology</span></footer></main></div>;
 }
