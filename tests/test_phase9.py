@@ -69,3 +69,9 @@ def test_diagram_excluded(tmp_path):
     (tmp_path/'a.md').write_text('# Metrology\n```mermaid\nA --> B[Calibrated cameras and dimensional metrology]\n```\nCalibrated cameras provide traceable physical scale for dimensional metrology.')
     hits=DocumentIndex(tmp_path).search('calibrated dimensional metrology')
     assert hits and all('-->' not in h['text'] for h in hits)
+
+
+def test_stale_comparison_does_not_override_missing_query(catalog):
+    r=ask(catalog,'Which components are missing?',compare_run_id=RUN)
+    assert '#1 Bolt' in r['answer'] and len(r['sources'])==1
+    assert any('Comparison selection ignored' in w for w in r['warnings'])

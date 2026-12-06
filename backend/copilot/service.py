@@ -114,8 +114,8 @@ def answer(store, project, index, q: Question):
         return finish()
     if re.search(r'\b(benchmark|f1|runtime|fastest|coverage|accuracy|configuration|experiment)\b',text) and not q.compare_run_id:
         route='benchmarks'
-        files={'ml':'phase4_comparison.csv','agent':'phase5_comparison.csv','geometry':'phase6_comparison.csv','fusion':'phase3_comparison.csv'}
-        kind='geometry' if 'geometry' in text or 'measurement' in text else 'ml' if re.search(r'f1|accuracy|classifier|machine learning',text) else 'agent' if re.search(r'runtime|fastest|adaptive|agent',text) else 'fusion'
+        files={'ml':'phase4_comparison.csv','agent':'phase5_comparison.csv','geometry':'phase6_comparison.csv','fusion':'phase3_comparison.csv','rl':'phase10_comparison.csv'}
+        kind='rl' if re.search(r'reinforcement|q.learning|policy',text) else 'geometry' if 'geometry' in text or 'measurement' in text else 'ml' if re.search(r'f1|accuracy|classifier|machine learning',text) else 'agent' if re.search(r'runtime|fastest|adaptive|agent',text) else 'fusion'
         path=project/'outputs'/files[kind]
         if path.is_file():
             with path.open(encoding='utf-8-sig',newline='') as f: records=list(csv.DictReader(f))[:30]
@@ -130,7 +130,7 @@ def answer(store, project, index, q: Question):
         return finish()
     r=run(q.run_id)
     warnings.append(f'Selected run: {q.run_id}; image: {q.image_id or "all / not selected"}.')
-    if q.compare_run_id:
+    if q.compare_run_id and re.search(r'\b(compare|comparison|versus|vs|difference)\b',text):
         other=run(q.compare_run_id)
         for record in (r,other):
             counts={}
@@ -140,6 +140,8 @@ def answer(store, project, index, q: Question):
         if r['dataset_id']!=other['dataset_id']: warnings.append('Runs use different dataset snapshots; counts are not directly comparable.')
         warnings.append('Counts are predictions, not independently verified accuracy.')
         return finish()
+    if q.compare_run_id:
+        warnings.append('Comparison selection ignored for a non-comparison question.')
     if not q.image_id:
         lines.append('Select a specific image for component questions. Available images:')
         for s in r['summary'] or []:

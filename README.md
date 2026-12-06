@@ -1,84 +1,83 @@
 # CADInspect AI
 
-Phase 1 — CAD-guided component inspection, building on Phase 0 dataset analysis and component inventory. The baseline uses structural and peer evidence, optionally augmented by reference-image changes.
+CAD-guided visual inspection workstation for industrial assembly quality assurance. Given a photograph, CAD rendering, instance-ID stencil and JSON component mapping, the engine reports expected component presence, missing locations, uncertain evidence and provisional geometric deviations. It retains the original machine result when a reviewer adds a decision.
 
-## Windows 11 quick start
+## Architecture
 
-Open PowerShell in the extracted project directory (the directory containing `requirements-core.txt`). Python 3.12 x64 is recommended; the starter was actually tested on Linux Python 3.13.5, not Windows. Install Python from https://www.python.org/downloads/windows/ if necessary.
+```mermaid
+flowchart TD
+ A[Photo CAD stencil JSON] --> B[Validated ingestion and registration]
+ B --> C[OpenCV structural evidence]
+ C --> D[Optional DINOv2 and SAM]
+ C --> E[Adaptive LangGraph supervisor]
+ E --> D
+ D --> F[Guarded fusion and correspondence]
+ C --> F
+ F --> G[Reports and provisional geometry]
+ G --> H[FastAPI and SQLite]
+ H --> I[Next.js workstation]
+ H --> J[Read-only SQL and TF-IDF copilot]
+ J --> K[Optional local Ollama passage selection]
+```
+
+Three profiles: classical CPU screening, adaptive verification, and exhaustive neural geometry. The adaptive profile requires a locally trained classical classifier. Neural checkpoints are loaded from the local Hugging Face cache. The learned Q-policy is an offline experiment, not a deployed controller.
+
+## Windows quick start
+
+From the repository root, use Python 3.12 x64 and Node.js 22. Place the authorised dataset ZIP in `datasets/`. Do not publish the supplied dataset.
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m backend.inspection.analyze '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip' --out '.\outputs\dataset_analysis'
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt -r requirements-api.txt
+python -m pytest -q
+python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-Place the original dataset ZIP in `datasets` before running the final command. A dataset directory can also be passed instead of the ZIP. No activation, GPU, Docker, network API or model checkpoint is required. Installation does require internet access unless wheels are already available. Optional activation: `.\.venv\Scripts\Activate.ps1`. If blocked, keep using the explicit virtual-environment interpreter above.
-
-## Outputs
-
-- `summary.json`: dataset counts, dimensions, visibility, alpha validity and warnings.
-- `assembly_01/components.csv` and `.json`: Case 1 component inventory.
-- `assembly_02/components.csv` and `.json`: Case 2 component inventory.
-- `cad_stencil_overlay.png`: original-resolution CAD component ID visualization (colors identify IDs, not inspection status).
-- `change_diagnostics.csv`: raw and fully opaque pixel differences in Case 1 against the apparent reference candidate, without alignment. These are NOT defect labels or presence predictions.
-
-The `--min-pixels` argument controls the initial low-resolution heuristic, default 100. The mask decoder accepts a single-channel 8-bit mask or a red-only RGB/RGBA ID mask. All inputs must share the same dimensions in Phase 0. JSON schema currently supports one mask mapping per file. The source ZIP is not included with the code, and generated outputs must not be published without permission.
-
-## Verification
-
-The supplied dataset was processed using the starter on Linux with Python 3.13.5, NumPy 2.3.5, Pillow 12.3.0, OpenCV 4.13.0.92 and pytest 9.0.2. Eight automated tests passed. Windows execution and a clean isolated dependency installation remain to be verified by the user. The environment included both OpenCV distributions; this project specifies only the headless distribution.
-
-## Next milestone
-
-Phase 2: pretrained visual features and independently observed candidate masks. See `docs/architecture.md` and `docs/dimensional-inspection.md` for proposed extensions.
-
-## Phase 1 — CAD-guided structural inspection
-
-Phase 1 adds a CPU-only baseline. The original analysis CLI is unchanged. Run the commands below from the repository root with the existing virtual environment; no new dependencies are required.
+In a second terminal:
 
 ```powershell
-python -m pytest -q
-python -m backend.inspection.cli '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip' --out '.\outputs\inspection_cad_only'
-python -m backend.inspection.cli '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip' --reference 'AI_sample_CAD=BG_00.png' --out '.\outputs\inspection_reference'
+Set-Location frontend
+Copy-Item .env.example .env.local
+npm ci
+npm run build
+npm run smoke
+npm run dev
 ```
 
-Only run the reference-assisted example if you have reviewed BG_00.png as an appropriate reference candidate. The reference image itself is inspected in CAD-only mode. Any assembly without an explicit reference uses CAD-only mode. Failed reference registration also falls back to CAD-only; the report records this. The core does not use a filename or a stencil ID as a defect label.
+Open http://127.0.0.1:3000. Register the local ZIP from Datasets and run Classical with CPU. Swagger: http://127.0.0.1:8000/docs. Keep both services local; there is no authentication. `npm ci` requires the committed package-lock.json. For an existing installation, do not overwrite `.env.local` or recreate the virtual environment.
 
-Each run produces a summary.json plus per-image inspection.json, components.csv, cad_inspection.png and real_inspection.png. Presence, visibility, anomaly and geometry statuses are distinct. Real overlays are projected CAD regions, not observed segmentation masks; absent, anomalous and uncertain regions use dashed outlines. Small or highly fragmented regions are recorded in CSV/JSON rather than cluttering the image. FAIL means at least one predicted missing part; REVIEW includes uncertain/anomalous/unobservable parts; PASS requires every part to be predicted present. None of these are certified industrial decisions.
+GPU setup, offline checkpoint preparation and classifier training are documented below. Optional copilot: install Ollama, pull `qwen2.5:3b`, and set `$env:CADINSPECT_OLLAMA_MODEL = 'qwen2.5:3b'` before starting Uvicorn. Structured questions do not require a language model.
 
-Use `--thresholds configs/phase1.json` to set the documented defaults explicitly; `--min-pixels` controls the low-resolution gate. See `docs/phase1-inspection.md` for evidence logic, registration constraints, test results and next steps.
-
-## Phase 2 — Pretrained vision evidence
-
-Optional `--vision dino` or `--vision dino-sam` adds local DINOv2 patch similarity and SAM candidate geometry to the existing inspection reports. The default remains `--vision off`. Neural evidence does not change Phase 1 labels until calibrated fusion is implemented. See [Phase 2 setup and limitations](docs/phase2-vision.md) for Windows installation, smoke tests and output interpretation.
-
-## Phase 3 — Provisional hybrid fusion
+## Inspection CLI
 
 ```powershell
-python -m pip install -r requirements-fusion.txt
-python -m pytest -q
-python -m backend.inspection.cli '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip' --vision dino-sam --device cuda --offline --fusion --out '.\outputs\inspection_fused'
+$Dataset = '.\datasets\AI_sample_CAD-20261205T122914Z-1-001.zip'
+python -m backend.inspection.cli $Dataset --out outputs/inspection_cad_only
+python -m research.phase11 --help
 ```
 
-Fusion is opt-in and preserves baseline decisions in the report. See [Phase 3 methodology and limits](docs/phase3-fusion.md). All reported similarities and assignment costs are heuristic evidence, not probabilities or certified physical measurements.
+Each inspection produces JSON, CSV and annotated CAD/photograph views. Dashed physical-image missing regions are projected expected locations, not observed outlines. NOT_VISIBLE is not MISSING. Uncertain results require review. Position and size are image-space screening values, not calibrated tolerances.
 
-## Phase 4 — Experimental synthetic data and supervised ML
+## Research and operating guides
 
-Use `python -m research.phase4 --help` for the source-review, generation, training and shadow-scoring commands. Install `requirements-ml.txt`. See [Phase 4 experiment guide](docs/phase4-ml.md) for exact PowerShell commands, reproducible evaluation, optional neural evidence and limitations. Models never override live inspection decisions. Synthetic metrics are not real-world accuracy.
+- [Architecture](docs/architecture.md) and [dimensional inspection](docs/dimensional-inspection.md)
+- [Classical inspection](docs/phase1-inspection.md)
+- [DINOv2 and SAM setup](docs/phase2-vision.md)
+- [Fusion](docs/phase3-fusion.md)
+- [Synthetic dataset and supervised ML](docs/phase4-ml.md)
+- [Adaptive LangGraph inspection](docs/phase5-agent.md)
+- [Geometry and production 3D architecture](docs/phase6-geometry.md)
+- [REST API](docs/phase7-api.md)
+- [Frontend](docs/phase8-workstation.md)
+- [Copilot](docs/phase9-copilot.md)
+- [Offline Q-learning](docs/phase10-policy.md)
+- [Final review, evaluation and release](docs/phase11-evaluation.md)
 
-## Phase 5: adaptive verification
+## Evaluation status
 
-Install `requirements-agent.txt`; use `--agent` and optionally `--agent-model outputs/phase4_ml/logistic.joblib`, `--vision dino-sam`, `--agent-budget 12`. See [adaptive verification](docs/phase5-agent.md) for commands and limitations. Previous inspection commands remain unchanged.
+On the supplied five photographs (two assemblies, 160 component-image records), historical CAD-only classical predictions were 60 present, 4 missing, 74 uncertain and 22 not visible. Adaptive inspection retained four missing predictions but increased uncertainty to 79. Exhaustive fusion returned 59 present statuses, one anomaly, four missing, 74 uncertain and 22 not visible. These are prediction counts, not accuracy. The best mean held-out synthetic missing F1 was 0.7083 for classical logistic regression; two assemblies and provisional source labels limit generalisation. Q-learning was less effective and remains undeployed. Single-run hybrid timing fell from 84.416 s to 35.750 s in the adaptive profile on the development laptop, but the outputs differ and repeat benchmarking is required. Exhaustive geometry produced 59 provisional candidate measurements, not verified millimetre measurements. Independent visual review is required before reporting real-image metrics.
 
-### Phase 6 — Geometry screening
-See [geometry methodology and production metrology architecture](docs/phase6-geometry.md). Run `python -m research.phase6 inspect DATASET --reports outputs/inspection_fused --out outputs/geometry_fused` and `python -m research.phase6 evaluate outputs/phase4_synthetic --out outputs/phase6_eval`. Optional reference-template experiment: `python -m research.phase6 evaluate-reference outputs/phase4_synthetic --out outputs/phase6_reference_eval`. Measurements are provisional pixel-space candidate diagnostics; no physical tolerance acceptance is asserted.
+## Data handling
 
-### Phase 7 — Local API
-
-Install `requirements-api.txt`, then run `python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --workers 1`. Open `/docs` for Swagger UI. See [Phase 7 API guide](docs/phase7-api.md) for dataset registration, job polling, artifacts, review history and benchmark endpoints. Keep the API on loopback; it is a single-user development service without authentication.
-
-### Phase 8 — Inspection workstation
-
-The Next.js frontend lives in `frontend/`. It reads the Phase 7 API, not static demonstration data. Run Uvicorn on `127.0.0.1:8000`, then in another terminal run `npm install` and `npm run dev` from `frontend/`. Open `http://127.0.0.1:3000`. Use History to inspect previous completed runs without submitting another job. See `docs/phase8-workstation.md` for the verification checklist and current limitations.
+All inference and retrieval can run locally after dependency and checkpoint downloads. Never commit confidential datasets, generated images, database files, model weights, environment files or dependencies. Preserve the local dependency lock and record the exact environment for reproduction.

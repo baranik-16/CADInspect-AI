@@ -20,7 +20,7 @@ from backend.copilot.service import Question, DocumentIndex, answer
 
 PROJECT = Path(__file__).resolve().parents[2]
 ORIGINS = ['http://localhost:3000','http://127.0.0.1:3000','http://localhost:8000','http://127.0.0.1:8000']
-BENCHMARKS = {'fusion':'phase3_comparison.csv','ml':'phase4_comparison.csv','agent':'phase5_comparison.csv','geometry':'phase6_comparison.csv','synthetic_geometry':'phase6_reference_eval/reference_summary.csv'}
+BENCHMARKS = {'fusion':'phase3_comparison.csv','ml':'phase4_comparison.csv','agent':'phase5_comparison.csv','geometry':'phase6_comparison.csv','synthetic_geometry':'phase6_reference_eval/reference_summary.csv','rl':'phase10_comparison.csv','real_review':'phase11_eval/metrics.csv'}
 ARTIFACT = re.compile(r'(?:cad_original|real_original|stencil|cad_inspection|real_inspection)\.png|vision/[1-9][0-9]{0,2}/(?:cad_crop|real_crop|expected_mask|candidate_mask|feature_distance)\.png|geometry/[1-9][0-9]{0,2}_geometry\.png')
 
 
