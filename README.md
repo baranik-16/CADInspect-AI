@@ -63,3 +63,7 @@ python -m backend.inspection.cli '.\datasets\AI_sample_CAD-20261205T122914Z-1-00
 ```
 
 Fusion is opt-in and preserves baseline decisions in the report. See [Phase 3 methodology and limits](docs/phase3-fusion.md). All reported similarities and assignment costs are heuristic evidence, not probabilities or certified physical measurements.
+
+## Phase 4 — Experimental synthetic data and supervised ML
+
+Use `python -m research.phase4 --help` for the source-review, generation, training and shadow-scoring commands. Install `requirements-ml.txt`. See [Phase 4 experiment guide](docs/phase4-ml.md) for exact PowerShell commands, reproducible evaluation, optional neural evidence and limitations. Models never override live inspection decisions. Synthetic metrics are not real-world accuracy.
