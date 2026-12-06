@@ -74,3 +74,7 @@ Install `requirements-agent.txt`; use `--agent` and optionally `--agent-model ou
 
 ### Phase 6 — Geometry screening
 See [geometry methodology and production metrology architecture](docs/phase6-geometry.md). Run `python -m research.phase6 inspect DATASET --reports outputs/inspection_fused --out outputs/geometry_fused` and `python -m research.phase6 evaluate outputs/phase4_synthetic --out outputs/phase6_eval`. Optional reference-template experiment: `python -m research.phase6 evaluate-reference outputs/phase4_synthetic --out outputs/phase6_reference_eval`. Measurements are provisional pixel-space candidate diagnostics; no physical tolerance acceptance is asserted.
+
+### Phase 7 — Local API
+
+Install `requirements-api.txt`, then run `python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --workers 1`. Open `/docs` for Swagger UI. See [Phase 7 API guide](docs/phase7-api.md) for dataset registration, job polling, artifacts, review history and benchmark endpoints. Keep the API on loopback; it is a single-user development service without authentication.
