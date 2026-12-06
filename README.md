@@ -71,3 +71,6 @@ Use `python -m research.phase4 --help` for the source-review, generation, traini
 ## Phase 5: adaptive verification
 
 Install `requirements-agent.txt`; use `--agent` and optionally `--agent-model outputs/phase4_ml/logistic.joblib`, `--vision dino-sam`, `--agent-budget 12`. See [adaptive verification](docs/phase5-agent.md) for commands and limitations. Previous inspection commands remain unchanged.
+
+### Phase 6 — Geometry screening
+See [geometry methodology and production metrology architecture](docs/phase6-geometry.md). Run `python -m research.phase6 inspect DATASET --reports outputs/inspection_fused --out outputs/geometry_fused` and `python -m research.phase6 evaluate outputs/phase4_synthetic --out outputs/phase6_eval`. Optional reference-template experiment: `python -m research.phase6 evaluate-reference outputs/phase4_synthetic --out outputs/phase6_reference_eval`. Measurements are provisional pixel-space candidate diagnostics; no physical tolerance acceptance is asserted.
