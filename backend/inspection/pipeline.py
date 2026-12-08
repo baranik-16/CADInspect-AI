@@ -16,7 +16,7 @@ from backend.inspection.visualization.overlays import render
 from backend.inspection.analyze import write_csv
 
 
-def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_pixels=100, vision=None, fusion=False, agent=None):
+def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_pixels=100, vision=None, fusion=False, agent=None, *, progress=None):
     references=references or {}; output.mkdir(parents=True,exist_ok=True); summary=[]
     with dataset_root(source) as root:
         assemblies=discover(root)
@@ -98,9 +98,12 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
                     rec['fusion']={'policy':'provisional_peer_relative','actions':dict(Counter(r['fusion']['action'] for r in rows))}
                 if vision is not None:
                     rec['vision']={**vision.metadata(),'coverage':dict(Counter(r['vision']['state'] for r in rows))}
-                if agent_report is not None: rec['agent']={k:v for k,v in agent_report.items() if k!='trace'}
+                if agent_report is not None:
+                    rec['agent']={k:v for k,v in agent_report.items() if k not in ('trace','transitions')}
                 (out/'inspection.json').write_text(json.dumps({**rec,'components':rows},indent=2,allow_nan=False),encoding='utf-8')
                 summary.append(rec)
+                if progress is not None:
+                    progress(len(summary))
                 print(f'{a.assembly_id} / {p.name}: {overall} {counts} [{mode}]',flush=True)
     (output/'summary.json').write_text(json.dumps(summary,indent=2,allow_nan=False),encoding='utf-8')
     return summary

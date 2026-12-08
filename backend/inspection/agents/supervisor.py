@@ -1,21 +1,31 @@
 """Budgeted inspection supervisor. ML remains advisory; geometry is not identity."""
 from collections import Counter
-from dataclasses import asdict, replace
-from typing import TypedDict, Any
-from pathlib import Path
+from dataclasses import replace
+from typing import Literal, TypedDict
 import math
 import time
 import cv2
 import numpy as np
 from backend.inspection.fusion.hybrid import assembly_graph, fuse
 
+Tool = Literal["multiscale", "dino", "sam"]
+
+
+class Action(TypedDict):
+    tool: Tool
+    stencil_id: int
+    reason: str
+
+
 class State(TypedDict, total=False):
-    rows: list
-    trace: list
-    queue: list
+    plan: Action | None
+    pending: int
+    trace: list[dict]
+    transitions: list[dict]
     used: int
     final: list
     graph: dict
+
 
 CORE = ('edge_support','interior_range','interior_std','median_contrast','highlight_contrast','dominant_fraction','valid_fraction')
 
@@ -45,47 +55,97 @@ class Supervisor:
         if runtime not in ('langgraph','python'): raise ValueError('Unknown workflow runtime')
         self.model=model; self.vision_factory=vision_factory; self.sam_factory=sam_factory
         self.budget=budget; self.runtime=runtime; self._vision=None; self._sam=None
+        self.unavailable: dict[Tool, str] = {}
 
     def inspect(self, results, rows, cad, real, ids, valid, folder, aligned=True):
         """One image, isolated state; model instances may be cached across images."""
         byid={r.stencil_id:r for r in results}; rowid={r['stencil_id']:r for r in rows}
         graph=assembly_graph(results)
+        targets = {}
+        peers_by_target = {}
+
+        def transition(state, phase, **fields):
+            return [*state.get('transitions', []), {'phase': phase, 'after_step': state.get('used', 0), **fields}]
+
         def assess(state):
-            queue=[]; trace=[]; targets=[]
             for r in results:
                 row=rowid[r.stencil_id]; ml={'prediction':'SKIPPED','score':None}
                 if aligned and eligible(r) and self.model is not None:
-                    ml=self.model(r)
+                    try:
+                        ml=self.model(r)
+                    except (RuntimeError, ValueError, OSError) as exc:
+                        ml={'prediction':'SKIPPED','score':None,'reason':str(exc)}
                 row['agent']={'baseline_presence':r.presence,'ml':ml,'disagreement':disagreement(r,ml),'tools':{},'review':False}
                 row['vision']={'state':'SKIPPED','reason':'Not selected by adaptive policy'}
                 if not aligned or not eligible(r): continue
                 a=row['agent']; score=ml['score']
                 priority=0 if a['disagreement'] else 1 if r.presence=='UNCERTAIN' else 2 if r.presence=='MISSING' or r.anomaly=='DETECTED' else 3 if score is not None and .4<=score<=.6 else None
-                if priority is not None: targets.append((priority,r.stencil_id))
-            # Each target gets a cheap scale check first. Neural peers provide
-            # actual comparison context, not synthetic or invented peer values.
-            seen=set()
-            def add(tool,i,why):
-                if (tool,i) not in seen:
-                    seen.add((tool,i)); queue.append((tool,i,why))
-            for _,i in sorted(targets):
-                add('multiscale',i,'Uncertainty, anomaly, borderline score or disagreement')
-                if self.vision_factory is not None:
-                    add('dino',i,'Target visual evidence')
-                    r=byid[i]; w=min(r.evidence.bbox_xywh[2:]); peers=[]
-                    for j in graph.neighbors(i):
-                        p=byid[j]
-                        if eligible(p) and p.presence=='PRESENT' and p.anomaly!='DETECTED' and p.evidence.peer_group==r.evidence.peer_group and .5<=min(p.evidence.bbox_xywh[2:])/w<=2:
-                            peers.append(j)
-                    for j in sorted(peers)[:2]: add('dino',j,f'Comparable peer for {i}')
-            return {'rows':rows,'queue':queue,'trace':trace,'used':0}
+                if priority is not None:
+                    i = r.stencil_id
+                    targets[i] = priority
+                    width = min(r.evidence.bbox_xywh[2:])
+                    peers_by_target[i] = sorted(
+                        (j for j in graph.neighbors(i) if eligible(byid[j])
+                         and byid[j].presence=='PRESENT' and byid[j].anomaly!='DETECTED'
+                         and byid[j].evidence.peer_group==r.evidence.peer_group
+                         and .5<=min(byid[j].evidence.bbox_xywh[2:])/width<=2),
+                        key=lambda j: (graph.edges[i, j]['distance_px'], j),
+                    )
+            return {'trace': [], 'used': 0, 'transitions': transition(state, 'assess', targets=sorted(targets))}
+
+        def plan(state):
+            available = {'multiscale': True, 'dino': self.vision_factory is not None, 'sam': self.sam_factory is not None}
+            options = {}
+
+            def offer(priority, tool, i, reason):
+                if not available[tool] or tool in self.unavailable:
+                    return
+                previous = rowid[i]['agent']['tools'].get(tool)
+                if previous and not (previous['state']=='ERROR' and previous.get('retryable') and previous['attempts']==1):
+                    return
+                score = priority + (2 if previous else 0)
+                action = Action(tool=tool, stencil_id=i, reason=reason)
+                key = tool, i
+                if key not in options or score < options[key][0]:
+                    options[key] = score, action
+
+            for i, priority in targets.items():
+                row = rowid[i]
+                tools = row['agent']['tools']
+                vision = row['vision']
+                scale_check = tools.get('multiscale')
+                score = vision.get('aligned_cosine')
+                offer(3*priority, 'multiscale', i, 'Check unresolved structural evidence')
+                if scale_check is None:
+                    continue
+                unstable = scale_check['verification']=='STRUCTURAL_INSTABILITY'
+                offer(3*priority+1-int(unstable), 'dino', i, 'Scale evidence disagrees' if unstable else 'Acquire target visual evidence')
+                if vision['state']!='COMPUTED' or score is None:
+                    continue
+                peers = peers_by_target[i]
+                comparable = [rowid[j]['vision'].get('aligned_cosine') for j in peers]
+                computed = [value for value in comparable if value is not None and value>0]
+                if len(peers)>=2 and len(computed)<2:
+                    for j in peers:
+                        offer(3*priority+2, 'dino', j, f'Comparable present peer for {i}; need two measured scores')
+                ratio = score/float(np.median(computed)) if len(computed)>=2 else None
+                r = byid[i]
+                if (r.presence=='UNCERTAIN' or row['agent']['disagreement'] or r.anomaly=='DETECTED') and (ratio is None or ratio>=.65):
+                    offer(3*priority+3, 'sam', i, 'Check candidate shape after target visual evidence')
+            choice = min(options.values(), key=lambda item: (item[0], item[1]['stencil_id'], item[1]['tool']))[1] if options else None
+            return {'plan':choice,'pending':len(options),'transitions':transition(
+                state, 'plan', candidate=choice, alternatives=len(options), remaining_budget=self.budget-state['used'])}
 
         def route(state):
-            return 'execute' if state['queue'] and state['used']<self.budget else 'finish'
+            return 'execute' if state['plan'] and state['used']<self.budget else 'finish'
 
         def execute(state):
-            tool,i,why=state['queue'][0]; queue=list(state['queue'][1:]); row=rowid[i]; r=byid[i]; start=time.perf_counter()
+            action = state['plan']
+            assert action is not None
+            tool,i,why=action['tool'],action['stencil_id'],action['reason']
+            row=rowid[i]; r=byid[i]; start=time.perf_counter()
             outcome='COMPUTED'; detail={}
+            retryable = False
             try:
                 if tool=='multiscale':
                     from backend.inspection.detectors.vision import make_region
@@ -107,10 +167,6 @@ class Supervisor:
                     if self._vision is None: self._vision=self.vision_factory()
                     detail=self._vision.inspect(cad,real,ids,valid,r.evidence,folder/'vision'/str(i))
                     row['vision']=detail; outcome=detail.get('state','SKIPPED')
-                    # Request candidate geometry only for unresolved visible targets,
-                    # after actual feature computation, not for every peer.
-                    if self.sam_factory is not None and outcome=='COMPUTED' and (row['agent']['disagreement'] or r.presence=='UNCERTAIN' or r.anomaly=='DETECTED'):
-                        queue.append(('sam',i,'Unresolved target requires candidate geometry'))
                 elif tool=='sam':
                     from backend.inspection.detectors.vision import make_region,choose_candidate
                     from PIL import Image
@@ -130,9 +186,42 @@ class Supervisor:
                 else: raise ValueError('Unknown tool')
             except (RuntimeError,ValueError,OSError,ImportError) as exc:
                 outcome='ERROR'; detail={'reason':str(exc)}
-            row['agent']['tools'][tool]={'state':outcome,'detail':detail}
-            event={'step':state['used']+1,'tool':tool,'stencil_id':i,'reason':why,'outcome':outcome,'elapsed_seconds':round(time.perf_counter()-start,6)}
-            return {'queue':queue,'used':state['used']+1,'trace':state['trace']+[event]}
+                initializing = (tool=='dino' and self._vision is None) or (tool=='sam' and self._sam is None)
+                if initializing:
+                    self.unavailable[tool] = str(exc)
+                retryable = not initializing and isinstance(exc, RuntimeError)
+            attempts = row['agent']['tools'].get(tool,{}).get('attempts',0)+1
+            row['agent']['tools'][tool]={'state':outcome,'detail':detail,'attempts':attempts,'retryable':retryable}
+            used = state['used']+1
+            event={'step':used,'tool':tool,'stencil_id':i,'reason':why,'outcome':outcome,
+                   'elapsed_seconds':round(time.perf_counter()-start,6),'remaining_budget':self.budget-used}
+            return {'used':used,'trace':state['trace']+[event]}
+
+        def verify(state):
+            event = state['trace'][-1]
+            row = rowid[event['stencil_id']]
+            observation = row['agent']['tools'][event['tool']]
+            detail = observation['detail']
+            if event['outcome']=='ERROR':
+                verdict = 'RETRY_ELIGIBLE' if observation['retryable'] and observation['attempts']==1 else 'UNAVAILABLE'
+            elif event['outcome']!='COMPUTED':
+                verdict = 'NO_OBSERVATION'
+            elif event['tool']=='multiscale':
+                native, upscaled = detail.get('edge_support_native'), detail.get('edge_support_2x')
+                verdict = ('NO_OBSERVATION' if native is None or upscaled is None else
+                           'STRUCTURAL_INSTABILITY' if abs(native-upscaled)>=.20 else 'STRUCTURAL_DIAGNOSTIC')
+            elif event['tool']=='dino':
+                score = detail.get('aligned_cosine')
+                verdict = 'PEER_CONTEXT_REQUIRED' if isinstance(score,(float,int)) and -1<=score<=1 else 'INVALID_SCORE'
+                if verdict=='INVALID_SCORE':
+                    row['vision']={'state':'SKIPPED','reason':'Invalid DINO similarity'}
+                    detail = observation['detail'] = {'reason':'Nonfinite or out-of-range similarity'}
+            else:
+                verdict = 'UNVERIFIED_CANDIDATE'
+            observation['verification'] = verdict
+            return {'transitions': transition(state,'verify',stencil_id=event['stencil_id'],
+                    tool=event['tool'],outcome=event['outcome'],attempts=observation['attempts'],
+                    verification=verdict,detail=detail)}
 
         def finish(state):
             final,g=fuse(results,rows); guarded=[]
@@ -147,17 +236,29 @@ class Supervisor:
                 a['final_presence']=r.presence
                 row.update(presence=r.presence,status=r.status,anomaly=r.anomaly,reason=r.reason)
                 guarded.append(r)
-            return {'final':guarded,'graph':g}
+            return {'final':guarded,'graph':g,'transitions':transition(state,'finish',
+                    review_ids=[r['stencil_id'] for r in rows if r['agent']['review']])}
 
         if self.runtime=='langgraph':
             from langgraph.graph import StateGraph, START, END
             workflow=StateGraph(State)
-            workflow.add_node('assess',assess); workflow.add_node('execute',execute); workflow.add_node('finish',finish)
-            workflow.add_edge(START,'assess'); workflow.add_conditional_edges('assess',route,{'execute':'execute','finish':'finish'}); workflow.add_conditional_edges('execute',route,{'execute':'execute','finish':'finish'}); workflow.add_edge('finish',END)
-            state=workflow.compile().invoke({},config={'recursion_limit':self.budget+10})
+            for name,node in (('assess',assess),('plan',plan),('execute',execute),('verify',verify),('finish',finish)):
+                workflow.add_node(name,node)
+            workflow.add_edge(START,'assess'); workflow.add_edge('assess','plan')
+            workflow.add_conditional_edges('plan',route,{'execute':'execute','finish':'finish'})
+            workflow.add_edge('execute','verify'); workflow.add_edge('verify','plan'); workflow.add_edge('finish',END)
+            state=workflow.compile().invoke({},config={'recursion_limit':3*self.budget+10})
         else:
             state=assess({})
-            while route(state)=='execute': state.update(execute(state))
+            state.update(plan(state))
+            while route(state)=='execute':
+                state.update(execute(state))
+                state.update(verify(state))
+                state.update(plan(state))
             state.update(finish(state))
-        report={'runtime':self.runtime,'budget':self.budget,'used':state['used'],'stop_reason':'budget_exhausted' if state['queue'] else 'queue_complete','remaining_tasks':len(state['queue']),'tool_counts':dict(Counter(t['tool'] for t in state['trace'])),'trace':state['trace'],'review_ids':[r['stencil_id'] for r in rows if r['agent']['review']]}
+        report={'runtime':self.runtime,'revision':'adaptive_evidence_v2','budget':self.budget,'used':state['used'],
+                'stop_reason':'budget_exhausted' if state['pending'] else 'queue_complete','remaining_tasks':state['pending'],
+                'tool_counts':dict(Counter(t['tool'] for t in state['trace'])),'trace':state['trace'],
+                'transitions':state['transitions'],'unavailable_tools':dict(self.unavailable),
+                'review_ids':[r['stencil_id'] for r in rows if r['agent']['review']]}
         return state['final'],state['graph'],report

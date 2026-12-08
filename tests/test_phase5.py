@@ -43,6 +43,22 @@ def test_lazy_vision_failure(tmp_path):
     def fail(): raise RuntimeError('model unavailable')
     final,rows,report=run(tmp_path,[component(p='MISSING')],runtime='python',vision_factory=fail)
     assert report['trace'][-1]['outcome']=='ERROR' and final[0].presence=='MISSING'
+    assert report['unavailable_tools']['dino']=='model unavailable'
+    assert [t['phase'] for t in report['transitions']].count('verify')==report['used']
+
+
+def test_transient_tool_execution_retries_once_with_a_real_budget_charge(tmp_path):
+    class Dino:
+        def __init__(self): self.attempts=0
+        def inspect(self,*_):
+            self.attempts+=1
+            if self.attempts==1: raise RuntimeError('transient')
+            return {'state':'COMPUTED','aligned_cosine':.5,'sam':None}
+
+    _,_,report=run(tmp_path,[component(p='UNCERTAIN')],runtime='langgraph',vision_factory=Dino,budget=3)
+    assert [(item['tool'],item['outcome'],item['remaining_budget']) for item in report['trace']]==[
+        ('multiscale','COMPUTED',2),('dino','ERROR',1),('dino','COMPUTED',0)]
+    assert report['stop_reason']=='queue_complete'
 
 
 def test_dino_and_sam_budget(tmp_path):
