@@ -17,6 +17,13 @@ class RunRequest(BaseModel):
     agent_budget: int = Field(default=12, ge=0, le=100)
     geometry: bool = False
 
+class RunProgress(BaseModel):
+    stage: str
+    stage_started_at: str
+    total_images: int
+    completed_images: int
+    stage_seconds: dict[str, float]
+
 class RunRecord(BaseModel):
     id: str
     dataset_id: str
@@ -28,6 +35,7 @@ class RunRecord(BaseModel):
     request: RunRequest
     error: str | None = None
     summary: list[dict] | None = None
+    progress: RunProgress | None = None
 
 class ReviewRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')

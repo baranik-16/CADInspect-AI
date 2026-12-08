@@ -1,4 +1,4 @@
-# System architecture (proposed)
+# System architecture
 
 ```mermaid
 flowchart TD
@@ -23,4 +23,6 @@ flowchart TD
 
 CAD-only mode must not rely on a known-good photograph. Reference-assisted mode can add registered physical-image comparisons if the reference has been independently verified. Candidate detection should distinguish holes and real fastener heads by structural evidence; a model-generated mask alone is not proof of presence. Separate visibility, presence, anomaly and geometry states. Use spatial candidate assignment with unmatched options for repeated components, and preserve provenance for each score. Inspect uncertain regions with bounded retries; never allow the language model to override visual evidence.
 
-Phase 0 implements input discovery, mask decoding, geometry inventory, diagnostic differences and stencil visualization only. Everything downstream is proposed, not implemented yet.
+The local implementation includes dataset validation, bounded CAD-to-photo registration, structural inspection, cached neural evidence, budgeted verification and guarded fusion. FastAPI stores run progress, reports and human reviews in SQLite. PNGs stay in run folders. The read-only Copilot uses scoped SQLite queries and project documents. Its optional local model selects cited excerpts.
+
+The progress, trace, geometry and Copilot fields are additive. The separate calibrated 3D design is described in [dimensional inspection](dimensional-inspection.md).

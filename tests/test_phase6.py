@@ -19,7 +19,18 @@ def test_empty():
 
 def test_screen():
     assert diagnostic(rect(),rect(30,20))['position_flag']=='REVIEW_DEVIATION'
-    assert diagnostic(rect(),rect(30,20),residual=6)['position_flag']=='WITHIN_SCREENING_LIMIT'
+    assert diagnostic(rect(),rect(30,20),residual=6)['position_flag']=='REVIEW_UNCERTAIN'
+
+
+def test_candidate_overlapping_a_repeated_peer_is_rejected():
+    from research.phase6 import usable_candidate
+    expected=rect()
+    foreign=rect(38,20)
+    competing=foreign.astype(np.uint8)*2
+    valid=np.ones_like(expected)
+    assert usable_candidate(expected,expected,valid)
+    assert usable_candidate(foreign,expected,valid)
+    assert not usable_candidate(foreign,expected,valid,competing)
 
 def test_contour():
     m=rect(); rgb=np.full((100,100,3),30,np.uint8); rgb[m]=220

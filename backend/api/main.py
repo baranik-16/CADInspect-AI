@@ -3,8 +3,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import csv
 import importlib.metadata
-import logging
-import os
 import re
 import uuid
 import zipfile
@@ -16,7 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.api.schemas import LocalDataset, RunRequest, RunRecord, ReviewRequest
 from backend.api.service import Service, MAX_UPLOAD, safe_path
 from backend.api.store import now
-from backend.copilot.service import Question, DocumentIndex, answer
+from backend.copilot.service import Question, DocumentIndex, answer, local_status
 
 PROJECT = Path(__file__).resolve().parents[2]
 ORIGINS = ['http://localhost:3000','http://127.0.0.1:3000','http://localhost:8000','http://127.0.0.1:8000']
@@ -57,7 +55,7 @@ def create_app(project=PROJECT, storage=None):
         if not rows: raise HTTPException(404,'Image not found')
         return rows[0]
     def dataset_record(key):
-        d=next((d for d in svc().store.datasets() if d['id']==key),None)
+        d=next(iter(svc().store.datasets(key)),None)
         if d is None: raise HTTPException(404,'Dataset not found')
         return d
     def register(source,name):
@@ -191,7 +189,9 @@ def create_app(project=PROJECT, storage=None):
 
     @app.get('/api/copilot/status')
     def copilot_status():
-        return {'document_chunks':len(app.state.document_index.chunks),'local_model_configured':bool(os.getenv('CADINSPECT_OLLAMA_MODEL')),'retrieval':'SQL + sparse TF-IDF cosine','read_only':True}
+        status = local_status()
+        return {'document_chunks':len(app.state.document_index.chunks),'local_model_configured':status['configured'],
+                'local_model':status,'retrieval':'SQLite + lexical and latent semantic document retrieval','read_only':True}
     return app
 
 app=create_app()

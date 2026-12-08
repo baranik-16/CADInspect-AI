@@ -109,6 +109,28 @@ Replayed the Milestone 1 classical records and a fresh CUDA fused run over all f
 
 **Remaining work.** Milestone 3 can use the existing guarded fusion and measured replay evidence to test budgeted acquisition. Independent assemblies, independently reviewed negatives, and measured cold and warm device costs are still needed before revising the live evidence thresholds or replacing the shadow classifier.
 
+## 8 December 2026 · Milestones 3–5
+
+**Adaptive inspection.** The LangGraph supervisor now assesses, plans, executes and verifies per image. It chooses the next operation from the evidence already measured, consumes budget on attempts, and records remaining budget, validation outcomes, evidence and review decisions. Missing tools degrade gracefully. A transient inference error gets at most one retry. The current guarded presence policy and optional seven-feature shadow model remain in use.
+
+**Paired adaptive result.** Archived `d853710` and ran both policies against the same ZIP and cached CUDA models with a 12-attempt image budget. The baseline ran 54 calls (16 multiscale, 34 DINO, 4 SAM), and the revised policy ran 53 (16, 32, 5). The final API run reproduced all 160 component decisions from the baseline, including 55 present, 4 missing, 79 uncertain and 22 not visible. Both found the four labelled missing examples and reported 55/60 decisive coverage on the reviewed development subset, with no false-present or false-missing predictions. One fresh CLI pair took 34.163 s and 34.126 s. These observations do not support a speed claim.
+
+**Copilot.** The document index now combines lexical and latent semantic retrieval using existing local dependencies. Structured facts still come from scoped SQLite records. Follow-ups can use an explicit prior context, and structured citations carry relative API URLs. The optional loopback model selects exact sentence references, with catalogue readiness checks and offline fallback. On one calibration question, the live `qwen2.5:3b` return used one cited excerpt in 7.82 s. The offline request returned four cited passages in 0.009 s. These are observations for one question. The isolated inspection smoke followed both component citation URLs from a separate question and received HTTP 200.
+
+**Geometry.** The 2D screen checks candidate coherence, valid support and competing same-family components. Its position flag records whether a heuristic interval derived from registration residual crosses the illustrative limit. Replaying exhaustive saved results retained 59/160 candidate measurements. Position flags changed from 38 within and 21 deviation to 5 within, 41 uncertain and 13 deviation. This measures the change in how borderline candidates are classified. It does not establish geometric accuracy. The closed-contour synthetic replay returned candidates for 6/16 dark holes and 1/16 rimmed holes, and none for 16 displaced cases. Standalone contour matching remains insufficient for those cases. The calibrated 3D design retains its physical capture and tolerance requirements.
+
+**Backend and persistence.** The worker reuses one extracted dataset for inspection, geometry and originals. New runs persist per-stage image counts, stage timestamps and completed stage durations. Failed submissions reach a terminal state. Adaptive can operate without a shadow bundle. The catalog migration adds a progress table, preserving existing reports and reviews. The isolated smoke reopened all six saved legacy runs and their image reports from a copied catalog, registered the actual dataset, completed a fresh five-image CUDA job through geometry and persistence, checked PNGs and traces, and resolved the cited API evidence.
+
+## Technical handoff · Milestones 7–8
+
+The upcoming workstation can consume the additive `RunRecord.progress` object, the image trace with `transitions`, the geometry screen fields and `REVIEW_UNCERTAIN` flag, and Copilot's optional `context`, citation URLs and local readiness response. Older saved runs have null progress and may carry an earlier trace or geometry schema. The Windows quick start, API guide and design documents describe the available backend. The comprehensive frontend redesign and its final screenshot-based submission package are tracked separately.
+
+The final Windows run passed 109 Python tests with three existing warnings, seven frontend tests, TypeScript checking and `pip check`. The final documentation corpus also returned four offline passages and one grounded local Ollama excerpt for the calibration question. The single final-corpus local request took 4.69 s.
+
+Local verification artifacts are in ignored `outputs/v2-m3/`, `outputs/v2-m5/` and `outputs/v2-technical/`. Use the original ZIP, existing cached checkpoints, the [adaptive CLI example](phase5-agent.md), the [geometry replay command](phase6-geometry.md) and the copied-catalog procedure in the [API guide](phase7-api.md) to reproduce the checks.
+
+Independent labels, perspective-diverse captures, traceable physical calibration, repeated device benchmarks and the earlier dependency advisory triage remain open. Production model thresholds and the offline learned policy still require independent evidence.
+
 ## Milestone status
 
 | Milestone | Status |
@@ -116,9 +138,9 @@ Replayed the Milestone 1 classical records and a fresh CUDA fused run over all f
 | 0 · Audit, baseline and roadmap | Complete |
 | 1 · Registration and component identity | Complete |
 | 2 · ML, vision and fusion | Complete |
-| 3 · Inspection supervisor | Planned |
-| 4 · Grounded Copilot | Planned |
-| 5 · Geometry, backend and performance | Planned |
-| 6 · Workstation implementation | Planned |
-| 7 · Research validation and release verification | Planned |
-| 8 · Documentation and submission preparation | Planned |
+| 3 · Inspection supervisor | Complete |
+| 4 · Grounded Copilot | Complete |
+| 5 · Geometry, backend and performance | Complete for the local prototype |
+| 6 · Workstation implementation | Deferred to the separate frontend redesign |
+| 7 · Research validation and release verification | Backend validation complete |
+| 8 · Documentation and submission preparation | Technical handoff complete. Screenshots and submission package depend on the redesign. |

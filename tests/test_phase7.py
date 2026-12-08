@@ -75,14 +75,36 @@ def test_run_validation(setup):
         assert c.post('/api/runs',json={'dataset_id':'a'*64}).status_code==404
         assert c.post('/api/runs',json={'dataset_id':key,'agent_budget':101}).status_code==422
         assert c.post('/api/runs',json={'dataset_id':key,'references':{'assembly':'bad.png'}}).status_code==422
-        assert c.post('/api/runs',json={'dataset_id':key,'profile':'adaptive'}).status_code==422
         assert c.post('/api/runs',json={'dataset_id':key,'model_path':'x'}).status_code==422
+        response=c.post('/api/runs',json={'dataset_id':key,'profile':'adaptive','agent_budget':0})
+        assert response.status_code==202
+        run_id=response.json()['id']
+        for _ in range(100):
+            r=c.get('/api/runs/'+run_id).json()
+            if r['status'] in ('completed','failed'): break
+            time.sleep(.02)
+        assert r['status']=='completed' and r['progress']['completed_images']==1
 
 
-def test_live_run_review_artifacts_and_restart(setup):
+def test_live_run_review_artifacts_and_restart(setup,monkeypatch):
+    from backend.api import service
+    from research import phase6
+    observed=[]
+    run,inspect=service.run,phase6.inspect
+    def inspected(root,*args,**kwargs):
+        observed.append(('inspection',root))
+        return run(root,*args,**kwargs)
+    def measured(root,*args,**kwargs):
+        observed.append(('geometry',root))
+        return inspect(root,*args,**kwargs)
+    monkeypatch.setattr(service,'run',inspected)
+    monkeypatch.setattr(phase6,'inspect',measured)
     project,_=setup
     with TestClient(create_app(project)) as c:
         key=completed(c,registered(c),True)
+        progress=c.get(f'/api/runs/{key}').json()['progress']
+        assert progress['total_images']==progress['completed_images']==1
+        assert {'inspection','geometry','persisting'}<=progress['stage_seconds'].keys()
         path=f'/api/runs/{key}/images/0001'
         item=c.get(path).json(); assert len(item['report']['components'])==2
         assert len(c.get(path+'/geometry').json())==2
@@ -96,6 +118,8 @@ def test_live_run_review_artifacts_and_restart(setup):
         assert len(c.get(path+'/components/1').json()['reviews'])==1
         assert c.get(path+'/components/1').json()['component']['presence']=='PRESENT'
         assert len(c.get(f'/api/runs/{key}/report').json()['reviews'])==1
+    assert [name for name,_ in observed]==['inspection','geometry']
+    assert observed[0][1]==observed[1][1] and observed[0][1].suffix!='.zip'
     with TestClient(create_app(project)) as c:
         assert c.get(f'/api/runs/{key}').json()['status']=='completed'
         assert c.get(path+'/components/1').json()['reviews'][0]['reviewer']=='QA'
@@ -125,3 +149,15 @@ def test_failed_job_and_recovery(setup,monkeypatch):
         c.app.state.service.store.execute("UPDATE runs SET status='running' WHERE id=?",(key,))
     with TestClient(create_app(project)) as c:
         assert c.get('/api/runs/'+key).json()['stage']=='interrupted'
+
+
+def test_rejected_submission_has_visible_terminal_state(setup,monkeypatch):
+    project,_=setup
+    with TestClient(create_app(project)) as c:
+        key=registered(c)
+        def unavailable(*_):
+            raise RuntimeError('executor stopped')
+        monkeypatch.setattr(c.app.state.service.executor,'submit',unavailable)
+        assert c.post('/api/runs',json={'dataset_id':key}).status_code==429
+        run,=c.get('/api/runs').json()
+        assert run['status']=='failed' and run['progress']['stage']=='submission_failed'

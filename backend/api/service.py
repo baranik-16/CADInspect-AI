@@ -6,9 +6,9 @@ from threading import Lock, BoundedSemaphore
 import hashlib
 import json
 import logging
+import pickle
 import shutil
 import uuid
-import importlib.util
 from PIL import Image
 from backend.api.schemas import RunRequest
 from backend.api.store import Store, encode, now
@@ -83,10 +83,13 @@ class Service:
             if temp.stat().st_size > MAX_UPLOAD: raise ValueError('ZIP too large')
             with temp.open('rb') as f: key = hashlib.file_digest(f,'sha256').hexdigest()
             with self.register_lock:
-                old = next((d for d in self.store.datasets() if d['id']==key),None)
-                if old: return old
-                data = inventory(temp)
+                old = next(iter(self.store.datasets(key)),None)
                 dest = self.root/'datasets'/f'{key}.zip'
+                if old:
+                    if not dest.is_file():
+                        temp.replace(dest)
+                    return old
+                data = inventory(temp)
                 temp.replace(dest)
                 created = now()
                 self.store.execute('INSERT INTO datasets VALUES (?,?,?,?)',(key,name,encode(data),created))
@@ -95,18 +98,20 @@ class Service:
             temp.unlink(missing_ok=True)
 
     def submit(self, req:RunRequest):
-        ds = next((d for d in self.store.datasets() if d['id']==req.dataset_id),None)
+        ds = next(iter(self.store.datasets(req.dataset_id)),None)
         if ds is None: raise KeyError('Unknown dataset')
         images = {a['assembly_id']:a['images'] for a in ds['inventory']}
         if any(k not in images or v not in images[k] for k,v in req.references.items()):
             raise ValueError('Reference must be a photo in the selected assembly')
-        if req.profile=='adaptive' and not self.model_path.is_file():
-            raise ValueError('Train the Phase 4 classical model before adaptive inspection')
         if not self.slots.acquire(blocking=False): raise OverflowError('Inspection queue full')
-        key = uuid.uuid4().hex; timestamp = now()
+        key = uuid.uuid4().hex
         try:
-            self.store.execute('INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?)',(key,req.dataset_id,req.profile,'queued','queued',timestamp,timestamp,encode(req.model_dump()),None,None))
-            self.executor.submit(self.work,key,req)
+            self.store.enqueue(key,req.dataset_id,req.profile,req.model_dump(),sum(map(len,images.values())))
+            try:
+                self.executor.submit(self.work,key,req)
+            except RuntimeError as exc:
+                self.store.fail(key,'Inspection worker is unavailable',stage='submission_failed')
+                raise OverflowError('Inspection worker is unavailable') from exc
         except Exception:
             self.slots.release(); raise
         return self.store.runs(key)[0]
@@ -139,22 +144,29 @@ class Service:
                 vision = self.engine(req.device); self.segmenter(req.device)
             elif req.profile=='adaptive':
                 from backend.inspection.agents.supervisor import Supervisor, ShadowModel
-                if self.shadow is None: self.shadow = ShadowModel(self.model_path)
+                if self.shadow is None and self.model_path.is_file():
+                    try:
+                        self.shadow = ShadowModel(self.model_path)
+                    except (ValueError, KeyError, TypeError, OSError, ImportError, EOFError, pickle.UnpicklingError):
+                        LOG.warning('Optional shadow model could not be loaded; using structural evidence',exc_info=True)
                 # DINO-only view shares the encoder but never runs SAM implicitly.
                 def dino_only():
                     import copy
                     v = copy.copy(self.engine(req.device)); v.sam = None
                     return v
                 agent = Supervisor(self.shadow,dino_only,lambda:self.segmenter(req.device),req.agent_budget,'langgraph')
-            summary = run(source,reports,req.references,vision=vision,fusion=req.profile=='exhaustive',agent=agent)
-            geometry = req.geometry or req.profile=='exhaustive'
-            if geometry:
-                self.store.set_stage(key,'geometry')
-                from research.phase6 import inspect
-                inspect(source,reports,dest/'geometry')
-            self.store.set_stage(key,'persisting')
             rows=[]
             with dataset_root(source) as root:
+                def progress(count):
+                    self.store.advance(key,count)
+
+                summary = run(root,reports,req.references,vision=vision,fusion=req.profile=='exhaustive',
+                              agent=agent,progress=progress)
+                if req.geometry or req.profile=='exhaustive':
+                    self.store.set_stage(key,'geometry')
+                    from research.phase6 import inspect
+                    inspect(root,reports,dest/'geometry',progress=progress)
+                self.store.set_stage(key,'persisting')
                 assemblies = {a.assembly_id:a for a in discover(root)}
                 for idx, rec in enumerate(summary,1):
                     image_id = f'{idx:04d}'; rel = rec['output_folder']; folder = safe_path(reports,rel)
@@ -169,6 +181,7 @@ class Service:
                     report=read_json(folder/'inspection.json')
                     rec['image_id']=image_id; report['image_id']=image_id
                     rows.append((image_id,report,read_json(geo/'geometry.json'),read_json(folder/'agent_trace.json'),read_json(folder/'assembly_graph.json')))
+                    progress(idx)
             self.store.complete(key,summary,rows)
             LOG.info('Inspection %s completed',key)
         except Exception as exc:

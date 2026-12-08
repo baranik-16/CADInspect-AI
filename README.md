@@ -16,11 +16,11 @@ flowchart TD
  F --> G[Reports and provisional geometry]
  G --> H[FastAPI and SQLite]
  H --> I[Next.js workstation]
- H --> J[Read-only SQL and TF-IDF copilot]
- J --> K[Optional local Ollama passage selection]
+ H --> J[Read-only SQLite and hybrid document retrieval]
+ J --> K[Optional local Ollama cited excerpts]
 ```
 
-Three profiles: classical CPU screening, adaptive verification, and exhaustive neural geometry. The adaptive profile requires a locally trained classical classifier. Neural checkpoints are loaded from the local Hugging Face cache. The learned Q-policy is an offline experiment, not a deployed controller.
+Three profiles: classical CPU screening, adaptive verification, and exhaustive neural geometry. The adaptive profile uses structural evidence and can consult a locally trained classical classifier. Neural checkpoints are loaded from the local Hugging Face cache. The learned Q-policy is an offline experiment, not a deployed controller.
 
 ## Windows quick start
 
@@ -41,11 +41,10 @@ Set-Location frontend
 Copy-Item .env.example .env.local
 npm ci
 npm run build
-npm run smoke
 npm run dev
 ```
 
-Open http://127.0.0.1:3000. Register the local ZIP from Datasets and run Classical with CPU. Swagger: http://127.0.0.1:8000/docs. Keep both services local; there is no authentication. `npm ci` requires the committed package-lock.json. For an existing installation, do not overwrite `.env.local` or recreate the virtual environment.
+Open http://127.0.0.1:3000. Register the local ZIP from Datasets and run Classical with CPU. Open the API reference at http://127.0.0.1:8000/docs. Run npm run smoke after a run completes. Keep both services local; there is no authentication. `npm ci` requires the committed package-lock.json. For an existing installation, do not overwrite `.env.local` or recreate the virtual environment.
 
 GPU setup, offline checkpoint preparation and classifier training are documented below. Optional copilot: install Ollama, pull `qwen2.5:3b`, and set `$env:CADINSPECT_OLLAMA_MODEL = 'qwen2.5:3b'` before starting Uvicorn. Structured questions do not require a language model.
 
@@ -75,6 +74,8 @@ Each inspection produces JSON, CSV and annotated CAD/photograph views. Dashed ph
 - [Final review, evaluation and release](docs/phase11-evaluation.md)
 
 ## Evaluation status
+
+See the [Version 2 technical progress record](docs/v2-progress.md) for paired registration, fusion, supervisor and backend checks.
 
 On the supplied five photographs (two assemblies, 160 component-image records), historical CAD-only classical predictions were 60 present, 4 missing, 74 uncertain and 22 not visible. Adaptive inspection retained four missing predictions but increased uncertainty to 79. Exhaustive fusion returned 59 present statuses, one anomaly, four missing, 74 uncertain and 22 not visible. These are prediction counts, not accuracy. The best mean held-out synthetic missing F1 was 0.7083 for classical logistic regression; two assemblies and provisional source labels limit generalisation. Q-learning was less effective and remains undeployed. Single-run hybrid timing fell from 84.416 s to 35.750 s in the adaptive profile on the development laptop, but the outputs differ and repeat benchmarking is required. Exhaustive geometry produced 59 provisional candidate measurements, not verified millimetre measurements. Independent visual review is required before reporting real-image metrics.
 

@@ -1,8 +1,8 @@
-# Problem statement 2 — proposed architecture
+# Problem statement 2 — dimensional inspection
 
 ## 2D prototype
 
-Register the CAD projection to the physical image using stable structural anchors and estimate residual alignment uncertainty. Detect and validate actual component candidates, then perform one-to-one matching. For observable components with comparable viewing geometry, compute centroid displacement, orientation (when identifiable), observed/expected contour overlap and apparent dimensions. Report pixels and relative deviation, with configurable illustrative thresholds. If a part is occluded, unresolved or projection geometry differs, return review instead of a fabricated measurement.
+The implemented screen uses the stored CAD-to-photo registration, original-image coordinates and candidates from guarded association or local contours. Output includes displacement, relative area and equivalent diameter, overlap, orientation where supported, and a heuristic interval for deciding whether position needs review. Unresolved or competing candidates are withheld. The [geometry guide](phase6-geometry.md) documents thresholds and units.
 
 ## Calibrated 3D production architecture
 
@@ -25,4 +25,4 @@ flowchart TD
 6. Propagate sensor, calibration and registration uncertainties into the measurements. Compare against supplied engineering tolerances using a documented decision rule and review ambiguous results.
 7. Store measurements, calibration provenance, deviation maps and final inspection evidence.
 
-The supplied data contains only rendered CAD views and physical photographs, not full 3D geometry, scale calibration or engineering tolerance specifications. Accurate millimetre-level measurements cannot be established from this data alone. This document is an architecture, not a completed 3D implementation.
+The supplied data contains only rendered CAD views and physical photographs, not full 3D geometry, scale calibration or engineering tolerance specifications. Accurate millimetre-level measurements cannot be established from this data alone. Calibrated 3D metrology requires physical capture, approved CAD tolerances and traceable reference measurements.
