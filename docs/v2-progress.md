@@ -131,6 +131,14 @@ Local verification artifacts are in ignored `outputs/v2-m3/`, `outputs/v2-m5/` a
 
 Independent labels, perspective-diverse captures, traceable physical calibration, repeated device benchmarks and the earlier dependency advisory triage remain open. Production model thresholds and the offline learned policy still require independent evidence.
 
+## 8 December 2026 · Workstation release
+
+The redesign connects all nine modules to the local API. The Inspection Studio links two image viewers, projected selections, inventory filters and per-component evidence. Geometry uses saved overlay and screening data. Agent observability shows recorded LangGraph phases and tool attempts. Research separates reviewed and synthetic sets. Copilot supports scoped conversational history, citations and both retrieval modes. The revised operations views support dataset registration, run submission, comparison and runtime diagnosis.
+
+The isolated catalog retained the saved adaptive run `298bcac7`. A fresh exhaustive CUDA run `c3f27fca` and a browser-submitted classical run `2d9dd1bd` each completed five images. Both produced four missing predictions. Exhaustive recorded 59 present, 1 anomalous, 74 uncertain and 22 not visible. Classical recorded 60 present, 74 uncertain and 22 not visible. The inspection stage recorded 60.30 s for exhaustive and 18.40 s for classical. The profiles perform different workloads and these single-run observations do not establish a speed or accuracy change.
+
+Ten frontend tests, strict type checking, the production build, the smoke check of fifteen images and 480 component records, and 109 backend tests passed. The backend run printed three existing warnings. Browser checks covered the image controls, search and selection, review persistence, recorded agent visualization, charts, mobile layout, offline recovery and the local Copilot model. Screenshots of all nine modules were captured from the production build and kept outside Git. See the [workstation guide](phase8-workstation.md).
+
 ## Milestone status
 
 | Milestone | Status |
@@ -141,6 +149,6 @@ Independent labels, perspective-diverse captures, traceable physical calibration
 | 3 · Inspection supervisor | Complete |
 | 4 · Grounded Copilot | Complete |
 | 5 · Geometry, backend and performance | Complete for the local prototype |
-| 6 · Workstation implementation | Deferred to the separate frontend redesign |
-| 7 · Research validation and release verification | Backend validation complete |
-| 8 · Documentation and submission preparation | Technical handoff complete. Screenshots and submission package depend on the redesign. |
+| 6 · Workstation implementation | Complete for the local prototype |
+| 7 · Research validation and release verification | Backend and workstation validation complete for the documented datasets |
+| 8 · Documentation and submission preparation | Technical handoff and workstation screenshots complete. Final submission packaging remains separate. |
