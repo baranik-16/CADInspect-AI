@@ -33,6 +33,8 @@ def test_assignment_dedup():
 
 
 def test_same_candidate_for_two_expected_regions_cannot_promote_presence():
+    from research.fusion_replay import local_proposals
+
     a = item(1, 'UNCERTAIN', box=(0, 0, 50, 50))
     b = item(2, 'UNCERTAIN', box=(30, 0, 50, 50))
     for _, row in (a, b):
@@ -40,6 +42,9 @@ def test_same_candidate_for_two_expected_regions_cannot_promote_presence():
     results, rows, _ = go(a, b, item(3), item(4))
     assert [result.presence for result in results[:2]] == ['UNCERTAIN', 'UNCERTAIN']
     assert {row['fusion']['assignment']['state'] for row in rows[:2] if row['fusion']['assignment']} == {'AMBIGUOUS'}
+    originals, evidence = map(list, zip(a, b, item(3), item(4)))
+    without_assignment, _ = fuse(originals, evidence, candidate_assigner=local_proposals)
+    assert [result.presence for result in without_assignment[:2]] == ['PRESENT', 'PRESENT']
 
 def test_no_vision():
     r,_=item(1); rs,rows,g=go((r,{})); assert rs[0]==r

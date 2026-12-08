@@ -75,8 +75,9 @@ def assign_candidates(results, rows):
     return assigned
 
 
-def fuse(results, rows):
-    graph=assembly_graph(results); assignment=assign_candidates(results,rows)
+def fuse(results, rows, *, candidate_assigner=assign_candidates):
+    """Fuse evidence with guarded association by default. Offline replays may ablate it."""
+    graph=assembly_graph(results); assignment=candidate_assigner(results,rows)
     by_id={r.stencil_id:(r,row) for r,row in zip(results,rows)}
     final=[]
     for r,row in zip(results,rows):

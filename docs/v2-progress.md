@@ -67,13 +67,55 @@ From the Version 2 root, run the probe against Version 1 by setting `$env:PYTHON
 
 **Next milestone.** Ready for controlled ML and fusion ablations against the preserved baseline. The positive-scale perturbation, strong perspective changes, occlusion, and ambiguous repeated parts remain weak cases. Use independent labels and pose-diverse data before changing deployment thresholds. Candidate geometry remains provisional in pixels and ratios. The dependency advisory triage from Milestone 0 remains open.
 
+## 8 December 2026 · Milestone 2
+
+**Delivered.** Phase 4 now records the source-review file and input fingerprints, seeded transformation parameters, feature-file hash, and checkpoint revisions. An opt-in stress set adds recessed bright-rim holes and cast shadows. The locked evaluator checks sample and source identities before fitting, holds out whole assemblies, and excludes every stress case from training. It writes paired predictions, per-fold and pooled results, and per-defect results. A separate replay tests the actual fusion code with DINO only, local SAM overlap, and guarded one-to-one association. The normal inspection and historical Phase 4 commands keep their interfaces.
+
+Fixed a SAM ranking bug that let a mask with insufficient valid pixels outrank a usable alternative. The 95% valid-support requirement now runs before ranking, matching the downstream fusion and geometry gate. The controlled regression demonstrates the usable candidate being retained. All 160 decisions and saved SAM proposals in the fresh fused run matched the Milestone 1 fused comparator.
+
+### Locked synthetic results
+
+Seed 42 generated 192 cases from 16 provisional source components across two assemblies. The folds trained on 24 and 72 standard binary cases and tested on 72 and 24 respectively, with 24 and 8 additional stress cases. The remaining 64 geometry and review cases stayed outside the binary metrics. Classical, DINO, SAM, and head-evidence variants used the same held-out rows. The full decision threshold was 0.50, with a separately reported selective policy using 0.35 and 0.65. Imputation, scaling and fitting ran inside each training fold. Scores are uncalibrated.
+
+| Variant on standard synthetic cases | Missing precision | Missing recall | Missing F1 | False present | False missing | Decisive coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Structural rules | 0.667 | 0.063 | 0.114 | 12 | 1 | 71/96 |
+| Classical logistic | 0.617 | 0.906 | **0.734** | 3 | 18 | 96/96 |
+| Classical + head measurements | 0.540 | 0.844 | 0.659 | 5 | 23 | 96/96 |
+| Classical + DINO | 0.379 | 0.781 | 0.510 | 7 | 41 | 96/96 |
+| Classical + SAM | 0.632 | 0.750 | 0.686 | 8 | 14 | 96/96 |
+| Classical + DINO + SAM | 0.514 | 0.594 | 0.551 | 13 | 18 | 96/96 |
+| Classical + head measurements + DINO + SAM | 0.524 | 0.688 | 0.595 | 10 | 20 | 96/96 |
+
+On the 32 additional stress cases, full-coverage classical + SAM scored 0.889 missing F1 versus 0.821 for classical logistic. Both caught 16/16 rimmed holes. They falsely called 4/16 and 7/16 shadowed present parts missing, respectively. Selective classical + SAM scored 0.970 at 26/32 coverage on the stress set and 0.678 at 75/96 on the standard cases, where it marked seven missing examples present. Removing the structural head veto changed 0/128 binary decisions in this suite. These stress variants share source photographs with the standard cases in their own held-out fold. The favourable SAM result is specific to the synthetic stress set.
+
+### Real-image replay
+
+Replayed the Milestone 1 classical records and a fresh CUDA fused run over all five original images. Classical had 60 present, 4 missing, 74 uncertain and 22 not visible. Each neural replay flagged the same one anomaly without changing presence. All four variants had 59/60 decisive coverage, four correct missing predictions, and zero false-present and false-missing predictions on the existing 60 binary labels. The remaining 100 rows were unsure or hidden. The controlled repeated-fastener fixture produced two presence promotions with local overlap alone and two abstentions with guarded association. The original dataset did not exhibit that decision difference. The seven-feature shadow interface, cached checkpoints and deployed fusion policy were retained. The new evaluation produces no deployable model.
+
+**Runtime evidence.** The observed generation command took 155.746 s including checkpoint loading and produced 133,192,021 bytes of artifacts. The generator measured 0.684 s in local classical evidence and decisions and 83.111 s in combined DINO/SAM evidence and diagnostic-image writes. The fresh fused CLI run took 61.615 s. The in-memory replay took 0.009 s and reused saved evidence. These are single-run observations for distinct workloads. Isolated per-model timing, memory peaks and repeated latency remain open.
+
+**Verification.** The full Python regression suite passed 103 tests with the same three warnings as Milestone 1, and `pip check` passed. The new tests exercise a competing invalid SAM mask, stress determinism, source-collision rejection, split and feature tamper checks, and the repeated-fastener association comparison. The real replay verified its guarded output against the saved fresh inference decisions.
+
+**Reproduction.** From the repository root with the existing Windows environment and cached DINOv2 Small and SAM ViT-Base, use new destinations under ignored `outputs/`. `$Dataset` is the original ZIP path and `$Python` is the existing virtual-environment interpreter. The classical report directory comes from the Milestone 1 reproduction above. The lock records full checkpoint hashes and exact train and test membership.
+
+```powershell
+& $Python -m research.phase4 generate $Dataset --manifest outputs/phase4_review/sources.csv --out outputs/v2-m2/generated --repeats 1 --seed 42 --provisional --stress-controls --vision dino-sam --device cuda --offline
+& $Python -m research.phase4_ablation lock outputs/v2-m2/generated --out outputs/v2-m2/splits.json --seed 42
+& $Python -m research.phase4_ablation evaluate outputs/v2-m2/generated --lock outputs/v2-m2/splits.json --out outputs/v2-m2/ablation
+& $Python -m backend.inspection.cli $Dataset --out outputs/v2-m2/fused --vision dino-sam --device cuda --offline --fusion
+& $Python -m research.fusion_replay --dataset $Dataset --labels outputs/phase11_review/labels.csv --classical outputs/v2-m1/v2-oriented-classical --fused outputs/v2-m2/fused --out outputs/v2-m2/real-replay
+```
+
+**Remaining work.** Milestone 3 can use the existing guarded fusion and measured replay evidence to test budgeted acquisition. Independent assemblies, independently reviewed negatives, and measured cold and warm device costs are still needed before revising the live evidence thresholds or replacing the shadow classifier.
+
 ## Milestone status
 
 | Milestone | Status |
 | --- | --- |
 | 0 · Audit, baseline and roadmap | Complete |
 | 1 · Registration and component identity | Complete |
-| 2 · ML, vision and fusion | Planned |
+| 2 · ML, vision and fusion | Complete |
 | 3 · Inspection supervisor | Planned |
 | 4 · Grounded Copilot | Planned |
 | 5 · Geometry, backend and performance | Planned |

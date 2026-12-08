@@ -8,6 +8,7 @@ from PIL import Image
 
 DINO_ID = 'facebook/dinov2-small'
 SAM_ID = 'facebook/sam-vit-base'
+MIN_CANDIDATE_VALID_FRACTION = .95
 
 
 @dataclass(frozen=True)
@@ -109,14 +110,19 @@ class SamSegmenter:
 
 
 def choose_candidate(masks, scores, expected, valid):
-    """Rank by projected geometry and model quality; not semantic identity."""
+    """Rank candidates with valid image support by geometry and model quality."""
+    expected_area = np.count_nonzero(expected)
+    if not expected_area or not np.any(expected & valid):
+        return None
     options=[]
     for i,(mask,score) in enumerate(zip(masks,scores)):
         mask=np.asarray(mask,dtype=bool)
         if mask.shape!=expected.shape or not mask.any() or not np.isfinite(score): continue
-        overlap=mask_iou(mask & valid,expected & valid)
         coverage=float(valid[mask].mean())
-        ratio=float(mask.sum()/expected.sum())
+        if coverage < MIN_CANDIDATE_VALID_FRACTION:
+            continue
+        overlap=mask_iou(mask & valid,expected & valid)
+        ratio=float(mask.sum()/expected_area)
         options.append((.65*overlap+.35*float(np.clip(score,0,1)),i,overlap,coverage,ratio))
     if not options: return None
     _,i,overlap,coverage,ratio=max(options)
