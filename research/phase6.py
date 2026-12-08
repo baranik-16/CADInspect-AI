@@ -8,7 +8,7 @@ from PIL import Image
 from backend.inspection.analyze import write_csv
 from backend.inspection.ingestion.dataset_loader import dataset_root, discover
 from backend.inspection.ingestion.mask_decoder import decode_mask, load_image
-from backend.inspection.registration.alignment import Alignment, project_ids
+from backend.inspection.registration.alignment import Alignment, project_ids, project_cad
 from backend.inspection.detectors.vision import make_region
 from backend.inspection.fusion.evidence import Evidence
 
@@ -117,14 +117,19 @@ def inspect(dataset, reports, out):
                 rel=Path(f'assembly_{ai:02d}')/p.stem; src=reports/rel; dest=out/rel; dest.mkdir(parents=True,exist_ok=True)
                 report=json.loads((src/'inspection.json').read_text(encoding='utf-8'))
                 if report['assembly_id']!=a.assembly_id or report['image']!=p.name: raise ValueError('Report/dataset mismatch')
-                alignment=Alignment(**report['alignment']); real,valid=load_image(p); projected=project_ids(ids,alignment) if alignment.accepted else ids; rows=[]
+                alignment=Alignment(**report['alignment']); real,valid=load_image(p); projected=project_ids(ids,alignment); rows=[]
+                aligned_cad = project_cad(cad, alignment)
                 for r in report['components']:
                     i=r['stencil_id']; row=base_row(stencil_id=i,name=r['name'],presence=r['presence']); rows.append(row); e=Evidence(**r['evidence'])
                     if not alignment.accepted or e.quality_issue or not e.bbox_xywh or r['presence']!='PRESENT':
                         row['reason']='Registration, quality or presence gate'; continue
-                    reg=make_region(cad,real,projected,valid,e); candidate=None
+                    reg=make_region(aligned_cad,real,projected,valid,e); candidate=None
                     v=r.get('vision') or {}; sam=v.get('sam') or {}; maskfile=src/'vision'/str(i)/'candidate_mask.png'
-                    if sam and maskfile.is_file() and sam.get('valid_fraction',0)>=.95:
+                    fusion = r.get('fusion')
+                    match = (fusion or {}).get('assignment') or {}
+                    usable_sam = alignment.revision is None or fusion is None or (
+                        match.get('state') == 'MATCHED' and match.get('source_stencil') == i)
+                    if usable_sam and sam and maskfile.is_file() and sam.get('valid_fraction',0)>=.95:
                         m=np.asarray(Image.open(maskfile).convert('L'))>0
                         if m.shape==reg.expected.shape and m.any() and reg.valid[m].all() and not (m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any()): candidate=m; row['candidate_source']='SAM'
                     if candidate is None:

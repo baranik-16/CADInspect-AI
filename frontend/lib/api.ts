@@ -47,9 +47,25 @@ export interface Component {
     dimension?:string;
     reason: string;
     evidence?: Data;
+    expected_regions?: { cad_bbox_xywh: number[] | null; photo_bbox_xywh: number[] | null };
     vision?: Data;
     fusion?: Data;
     agent?: Data;
+}
+function validBox(value: unknown): value is number[] {
+    return Array.isArray(value) && value.length === 4 && value.every(Number.isFinite) && value[2] > 0 && value[3] > 0;
+}
+export function expectedBox(component: Component | undefined, alignment: Data | undefined, frame: 'cad' | 'real') {
+    if (!component || component.visibility === 'NOT_VISIBLE' || (frame === 'real' && alignment?.accepted !== true)) return;
+    if (component.expected_regions) {
+        const box = frame === 'cad' ? component.expected_regions.cad_bbox_xywh : component.expected_regions.photo_bbox_xywh;
+        return validBox(box) ? box : undefined;
+    }
+    const box = component.evidence?.bbox_xywh;
+    if (alignment?.accepted !== true || !validBox(box)) return;
+    if (frame === 'real') return box;
+    const [x, y, w, h] = box;
+    return [x - Number(alignment.dx ?? 0), y - Number(alignment.dy ?? 0), w, h];
 }
 export interface Geometry extends Data {
     stencil_id: number;

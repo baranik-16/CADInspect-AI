@@ -26,7 +26,20 @@ def test_promotion():
     rs,rows,g=go(item(1,'UNCERTAIN'),item(2),item(3)); assert rs[0].presence=='PRESENT'
 
 def test_assignment_dedup():
-    a,b=item(1,box=(0,0,50,50)),item(2,box=(0,0,50,50)); assert len(assign_candidates([a[0],b[0]],[a[1],b[1]]))==1
+    a,b=item(1,box=(0,0,50,50)),item(2,box=(0,0,50,50))
+    assignment = assign_candidates([a[0], b[0]], [a[1], b[1]])
+    assert len(assignment) == 1
+    assert next(iter(assignment.values()))['state'] == 'AMBIGUOUS'
+
+
+def test_same_candidate_for_two_expected_regions_cannot_promote_presence():
+    a = item(1, 'UNCERTAIN', box=(0, 0, 50, 50))
+    b = item(2, 'UNCERTAIN', box=(30, 0, 50, 50))
+    for _, row in (a, b):
+        row['vision']['sam']['candidate_bbox_xywh'] = (15, 0, 50, 50)
+    results, rows, _ = go(a, b, item(3), item(4))
+    assert [result.presence for result in results[:2]] == ['UNCERTAIN', 'UNCERTAIN']
+    assert {row['fusion']['assignment']['state'] for row in rows[:2] if row['fusion']['assignment']} == {'AMBIGUOUS'}
 
 def test_no_vision():
     r,_=item(1); rs,rows,g=go((r,{})); assert rs[0]==r

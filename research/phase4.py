@@ -17,8 +17,8 @@ from PIL import Image
 from backend.inspection.ingestion.dataset_loader import dataset_root, discover
 from backend.inspection.ingestion.mask_decoder import decode_mask, load_image
 from backend.inspection.components.extractor import extract_components
-from backend.inspection.registration.alignment import register, project_ids
-from backend.inspection.detectors.classical_cv import inspect_component
+from backend.inspection.registration.alignment import register, project_ids, project_cad
+from backend.inspection.detectors.classical_cv import inspect_component, inspect_components
 from backend.inspection.fusion.decision_engine import decide
 
 CORE = ('edge_support', 'interior_range', 'interior_std', 'median_contrast',
@@ -55,9 +55,9 @@ def sources(dataset, selections):
             alignment = register(ids, real, valid)
             if not alignment.accepted: raise ValueError(f'Registration rejected: {key}/{filename}')
             projected = project_ids(ids, alignment)
-            cad = cv2.warpAffine(cad, np.float32([[1,0,alignment.dx],[0,1,alignment.dy]]), (ids.shape[1],ids.shape[0]))
+            cad = project_cad(cad, alignment)
             comps = extract_components(ids, a.specs)
-            evidence = [inspect_component(projected, real, valid, c) for c in comps]
+            evidence = inspect_components(projected, real, valid, comps, area_scale=alignment.area_scale)
             yield key, filename, cad, real, valid, projected, comps, evidence, alignment
 
 

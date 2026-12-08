@@ -38,8 +38,6 @@ def inventory(source):
     result = []
     with dataset_root(source) as root:
         for a in discover(root):
-            if len({p.stem.casefold() for p in a.real_images}) != len(a.real_images):
-                raise ValueError('Physical image stems must be unique per assembly')
             with Image.open(a.cad) as im:
                 size = im.size
                 im.verify()

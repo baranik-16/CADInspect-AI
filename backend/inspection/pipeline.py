@@ -4,14 +4,14 @@ from dataclasses import asdict
 from pathlib import Path
 import json
 import time
-import numpy as np
 from PIL import Image
 from backend.inspection.ingestion.dataset_loader import dataset_root,discover
 from backend.inspection.ingestion.mask_decoder import decode_mask,load_image
 from backend.inspection.components.extractor import extract_components
-from backend.inspection.registration.alignment import register,project_ids,align_reference
-from backend.inspection.detectors.classical_cv import inspect_component
+from backend.inspection.registration.alignment import register,project_ids,project_cad,align_reference
+from backend.inspection.detectors.classical_cv import inspect_components
 from backend.inspection.fusion.decision_engine import decide,Thresholds
+from backend.inspection.fusion.evidence import Evidence, category, peer_group
 from backend.inspection.visualization.overlays import render
 from backend.inspection.analyze import write_csv
 
@@ -23,7 +23,7 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
         unknown=set(references)-{a.assembly_id for a in assemblies}
         if unknown: raise ValueError(f'Unknown reference assembly: {sorted(unknown)}')
         for ai,a in enumerate(assemblies,1):
-            ids=decode_mask(a.mask); cad,cad_valid=load_image(a.cad)
+            ids=decode_mask(a.mask); cad,_=load_image(a.cad)
             if cad.shape[:2]!=ids.shape: raise ValueError('CAD/mask dimensions differ')
             components=extract_components(ids,a.specs,min_pixels)
             ref_path=None; reference=ref_valid=None
@@ -34,22 +34,29 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
                 if reference.shape!=cad.shape: raise ValueError('Reference/CAD dimensions differ')
             for p in a.real_images:
                 start=time.perf_counter(); real,valid=load_image(p)
-                alignment=register(ids,real,valid); projected=project_ids(ids,alignment) if alignment.accepted else ids
+                alignment=register(ids,real,valid); projected=project_ids(ids,alignment)
                 aligned_ref=rv=None; ref_info=None
                 mode='cad_only'
                 if ref_path is not None and p!=ref_path and alignment.accepted:
                     aligned_ref,rv,ref_info=align_reference(reference,ref_valid,real,valid)
                     if aligned_ref is not None: mode='reference_assisted'
-                evidence=[inspect_component(projected,real,valid,c,aligned_ref,rv) for c in components] if alignment.accepted else [inspect_component(ids,real,np.zeros_like(valid),c) for c in components]
+                if alignment.accepted:
+                    evidence = inspect_components(projected, real, valid, components, aligned_ref, rv,
+                                                  area_scale=alignment.area_scale)
+                else:
+                    evidence = [Evidence(c.stencil_id, category(c.name), peer_group(c.name), 0., None,
+                                         quality_issue='Registration rejected') for c in components]
                 results=[decide(c,e,evidence,alignment,thresholds) for c,e in zip(components,evidence)]
                 counts=dict(Counter(r.status for r in results)); presence_counts=dict(Counter(r.presence for r in results))
                 overall='FAIL' if presence_counts.get('MISSING',0) else ('REVIEW' if any(r.status!='PRESENT' for r in results) else 'PASS')
                 out=output/f'assembly_{ai:02d}'/p.stem; out.mkdir(parents=True,exist_ok=True)
                 rows=[asdict(r) for r in results]
+                for row, c, e in zip(rows, components, evidence):
+                    row['expected_regions'] = {'cad_bbox_xywh': c.bbox_xywh,
+                                               'photo_bbox_xywh': e.projected_bbox_xywh}
+                if vision is not None or agent is not None:
+                    aligned_cad = project_cad(cad, alignment)
                 if vision is not None:
-                    transform=np.float32([[1,0,alignment.dx],[0,1,alignment.dy]])
-                    import cv2
-                    aligned_cad=cv2.warpAffine(cad,transform,(ids.shape[1],ids.shape[0])) if alignment.accepted else cad
                     for row,e in zip(rows,evidence):
                         if not alignment.accepted:
                             row['vision']={'state':'SKIPPED','reason':'Registration rejected'}
@@ -57,9 +64,6 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
                             row['vision']=vision.inspect(aligned_cad,real,projected,valid,e,out/'vision'/str(e.stencil_id))
                 agent_report=None
                 if agent is not None:
-                    import cv2
-                    transform=np.float32([[1,0,alignment.dx],[0,1,alignment.dy]])
-                    aligned_cad=cv2.warpAffine(cad,transform,(ids.shape[1],ids.shape[0])) if alignment.accepted else cad
                     results, graph, agent_report=agent.inspect(results,rows,aligned_cad,real,projected,valid,out,alignment.accepted)
                     (out/'assembly_graph.json').write_text(json.dumps(graph,indent=2),encoding='utf-8')
                     (out/'agent_trace.json').write_text(json.dumps(agent_report,indent=2,allow_nan=False),encoding='utf-8')
@@ -71,7 +75,7 @@ def run(source:Path, output:Path, references=None, thresholds=Thresholds(), min_
                     (out/'assembly_graph.json').write_text(json.dumps(graph,indent=2),encoding='utf-8')
                     counts=dict(Counter(r.status for r in results)); presence_counts=dict(Counter(r.presence for r in results))
                     overall='FAIL' if presence_counts.get('MISSING',0) else ('REVIEW' if any(r.status!='PRESENT' for r in results) else 'PASS')
-                flat=[{**{k:v for k,v in r.items() if k not in ('evidence','vision','fusion','agent')},**{f'evidence_{k}':v for k,v in r['evidence'].items()}} for r in rows]
+                flat=[{**{k:v for k,v in r.items() if k not in ('evidence','vision','fusion','agent','expected_regions')},**{f'evidence_{k}':v for k,v in r['evidence'].items()}} for r in rows]
                 if vision is not None or agent is not None:
                     for f,row in zip(flat,rows):
                         v=row['vision']; sam=v.get('sam') or {}
