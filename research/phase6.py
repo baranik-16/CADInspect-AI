@@ -8,7 +8,7 @@ from PIL import Image
 from backend.inspection.analyze import write_csv
 from backend.inspection.ingestion.dataset_loader import dataset_root, discover
 from backend.inspection.ingestion.mask_decoder import decode_mask, load_image
-from backend.inspection.registration.alignment import Alignment, project_ids
+from backend.inspection.registration.alignment import Alignment, project_ids, project_cad
 from backend.inspection.detectors.vision import make_region
 from backend.inspection.fusion.evidence import Evidence
 
@@ -27,12 +27,13 @@ def measure(expected, observed):
     return dict(dx_px=float(dx),dy_px=float(dy),displacement_px=float(np.hypot(dx,dy)),relative_displacement=float(np.hypot(dx,dy)/math.sqrt(a['area'])),area_ratio=ratio,equivalent_diameter_ratio=math.sqrt(ratio),width_ratio=b['width']/a['width'],height_ratio=b['height']/a['height'],orientation_delta_deg=angle,iou=float(np.count_nonzero(expected&observed)/np.count_nonzero(expected|observed)))
 
 
-def contour_candidate(rgb, expected, valid):
+def contour_candidate(rgb, expected, valid, *, competing=None):
     """Local closed-edge proposals, not semantic detections. No synthetic truth input."""
     gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY); area=int(expected.sum()); best=None
     if area<100 or not valid[expected].all(): return None
+    smoothed = cv2.GaussianBlur(gray,(3,3),0)
     for low,high in [(20,50),(40,100),(70,150)]:
-        edge=cv2.Canny(cv2.GaussianBlur(gray,(3,3),0),low,high); edge[~valid]=0
+        edge=cv2.Canny(smoothed,low,high); edge[~valid]=0
         contours,_=cv2.findContours(edge,cv2.RETR_LIST,cv2.CHAIN_APPROX_SIMPLE)
         for c in contours:
             ar=cv2.contourArea(c)
@@ -40,10 +41,27 @@ def contour_candidate(rgb, expected, valid):
             x,y,w,h=cv2.boundingRect(c)
             if x==0 or y==0 or x+w>=gray.shape[1] or y+h>=gray.shape[0]: continue
             m=np.zeros(gray.shape,np.uint8); cv2.drawContours(m,[c],-1,1,-1); m=m.astype(bool)
-            if not valid[m].all(): continue
+            if not usable_candidate(m,expected,valid,competing): continue
             q=measure(expected,m); score=q['iou']-.15*abs(math.log(q['area_ratio']))
             if q['iou']>=.2 and (best is None or score>best[0]): best=(score,m)
     return None if best is None else best[1]
+
+
+def usable_candidate(mask, expected, valid, competing=None):
+    if mask.shape != expected.shape or mask.sum()<3 or not valid[mask].all():
+        return False
+    if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
+        return False
+    _, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    if stats[1:,cv2.CC_STAT_AREA].max()<.85*mask.sum():
+        return False
+    support = np.count_nonzero(mask & expected)
+    if support<.20*mask.sum():
+        return False
+    if competing is None:
+        return True
+    overlaps = np.bincount(competing[mask].astype(int), minlength=256)[1:]
+    return overlaps.max(initial=0)<.5*support
 
 
 def reference_candidate(rgb, reference, expected):
@@ -87,8 +105,14 @@ def reference_candidate(rgb, reference, expected):
 
 
 def diagnostic(expected, candidate, residual=0., position_limit=.10, size_limit=.15):
-    q=measure(expected,candidate); delta=q['displacement_px']; threshold=max(position_limit*math.sqrt(expected.sum()),2*residual)
-    return {**q,'position_flag':'REVIEW_DEVIATION' if delta>threshold else 'WITHIN_SCREENING_LIMIT', 'size_flag':'REVIEW_DEVIATION' if abs(q['equivalent_diameter_ratio']-1)>size_limit else 'WITHIN_SCREENING_LIMIT','position_screen_px':float(threshold),'diameter_ratio_screen':size_limit}
+    q=measure(expected,candidate); delta=q['displacement_px']; threshold=position_limit*math.sqrt(expected.sum())
+    allowance=2*max(0.,residual)
+    lower,upper=max(0.,delta-allowance),delta+allowance
+    position = ('REVIEW_DEVIATION' if lower>threshold else 'REVIEW_UNCERTAIN'
+                if upper>threshold else 'WITHIN_SCREENING_LIMIT')
+    return {**q,'position_flag':position,'size_flag':'REVIEW_DEVIATION' if abs(q['equivalent_diameter_ratio']-1)>size_limit else 'WITHIN_SCREENING_LIMIT',
+            'position_screen_px':float(threshold),'diameter_ratio_screen':size_limit,
+            'registration_allowance_px':allowance,'displacement_screen_range_px':[lower,upper]}
 
 
 def overlay(rgb, expected, observed, path):
@@ -101,14 +125,14 @@ def overlay(rgb, expected, observed, path):
     Image.fromarray(out).save(path)
 
 
-FIELDS=['dx_px','dy_px','displacement_px','relative_displacement','area_ratio','equivalent_diameter_ratio','width_ratio','height_ratio','orientation_delta_deg','iou','position_flag','size_flag','position_screen_px','diameter_ratio_screen']
+FIELDS=['dx_px','dy_px','displacement_px','relative_displacement','area_ratio','equivalent_diameter_ratio','width_ratio','height_ratio','orientation_delta_deg','iou','position_flag','size_flag','position_screen_px','diameter_ratio_screen','registration_allowance_px','displacement_screen_range_px']
 
 def base_row(**kw): return {**kw,'candidate_source':None,'geometry_state':'NOT_MEASURED','reason':None,'identity_verified':False,**dict.fromkeys(FIELDS)}
 
 def dump(path,data): path.write_text(json.dumps(data,indent=2,allow_nan=False),encoding='utf-8')
 
 
-def inspect(dataset, reports, out):
+def inspect(dataset, reports, out, *, progress=None):
     out.mkdir(parents=True,exist_ok=True); summary=[]
     with dataset_root(dataset) as root:
         for ai,a in enumerate(discover(root),1):
@@ -117,23 +141,40 @@ def inspect(dataset, reports, out):
                 rel=Path(f'assembly_{ai:02d}')/p.stem; src=reports/rel; dest=out/rel; dest.mkdir(parents=True,exist_ok=True)
                 report=json.loads((src/'inspection.json').read_text(encoding='utf-8'))
                 if report['assembly_id']!=a.assembly_id or report['image']!=p.name: raise ValueError('Report/dataset mismatch')
-                alignment=Alignment(**report['alignment']); real,valid=load_image(p); projected=project_ids(ids,alignment) if alignment.accepted else ids; rows=[]
+                alignment=Alignment(**report['alignment']); real,valid=load_image(p); projected=project_ids(ids,alignment); rows=[]
+                aligned_cad = project_cad(cad, alignment)
+                evidence = {r['stencil_id']: Evidence(**r['evidence']) for r in report['components']}
+                families = {}
+                for e in evidence.values():
+                    if not e.quality_issue and e.bbox_xywh:
+                        families.setdefault(e.peer_group, []).append(e.stencil_id)
                 for r in report['components']:
-                    i=r['stencil_id']; row=base_row(stencil_id=i,name=r['name'],presence=r['presence']); rows.append(row); e=Evidence(**r['evidence'])
+                    i=r['stencil_id']; row=base_row(stencil_id=i,name=r['name'],presence=r['presence']); rows.append(row); e=evidence[i]
                     if not alignment.accepted or e.quality_issue or not e.bbox_xywh or r['presence']!='PRESENT':
                         row['reason']='Registration, quality or presence gate'; continue
-                    reg=make_region(cad,real,projected,valid,e); candidate=None
+                    reg=make_region(aligned_cad,real,projected,valid,e); candidate=None
+                    x,y=reg.origin; h,w=reg.expected.shape
+                    grid=projected[y:y+h,x:x+w]
+                    peer_ids=[j for j in families.get(e.peer_group,[]) if j!=i]
+                    competing=np.where(np.isin(grid,peer_ids),grid,0) if peer_ids else None
                     v=r.get('vision') or {}; sam=v.get('sam') or {}; maskfile=src/'vision'/str(i)/'candidate_mask.png'
-                    if sam and maskfile.is_file() and sam.get('valid_fraction',0)>=.95:
-                        m=np.asarray(Image.open(maskfile).convert('L'))>0
-                        if m.shape==reg.expected.shape and m.any() and reg.valid[m].all() and not (m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any()): candidate=m; row['candidate_source']='SAM'
+                    fusion = r.get('fusion')
+                    match = (fusion or {}).get('assignment') or {}
+                    usable_sam = alignment.revision is None or fusion is None or (
+                        match.get('state') == 'MATCHED' and match.get('source_stencil') == i)
+                    if usable_sam and sam and maskfile.is_file() and sam.get('valid_fraction',0)>=.95:
+                        with Image.open(maskfile) as mask_image:
+                            m=np.asarray(mask_image.convert('L'))>0
+                        if usable_candidate(m,reg.expected,reg.valid,competing): candidate=m; row['candidate_source']='SAM'
                     if candidate is None:
-                        candidate=contour_candidate(reg.real,reg.expected,reg.valid); row['candidate_source']='closed_edge' if candidate is not None else None
+                        candidate=contour_candidate(reg.real,reg.expected,reg.valid,competing=competing); row['candidate_source']='closed_edge' if candidate is not None else None
                     if candidate is None: row['reason']='No suitable local candidate'; continue
                     row.update(diagnostic(reg.expected,candidate,alignment.median_residual_px),geometry_state='PROVISIONAL',reason='Candidate identity and physical calibration unverified')
                     overlay(reg.real,reg.expected,candidate,dest/f'{i}_geometry.png')
                 write_csv(dest/'geometry.csv',rows); dump(dest/'geometry.json',rows)
                 rec={'assembly_id':a.assembly_id,'image':p.name,'counts':dict(Counter(r['geometry_state'] for r in rows))}; summary.append(rec); print(rec,flush=True)
+                if progress is not None:
+                    progress(len(summary))
     dump(out/'summary.json',summary)
 
 

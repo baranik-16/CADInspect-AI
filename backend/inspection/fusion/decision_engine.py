@@ -32,12 +32,12 @@ def decide(component, evidence, all_evidence, alignment, thresholds=Thresholds()
     def result(presence, anomaly, status, reason):
         return InspectionResult(c.stencil_id,c.name,c.visibility,presence,anomaly,'NOT_MEASURED','NOT_MEASURED',status,reason,e)
     if c.visibility=='NOT_VISIBLE': return result('NOT_ASSESSABLE','NOT_ASSESSED','NOT_VISIBLE','No CAD pixels in this viewpoint')
-    if not alignment.accepted: return result('UNCERTAIN','NOT_ASSESSED','UNCERTAIN','Registration quality gate failed')
+    if not alignment.accepted: return result('UNCERTAIN','NOT_ASSESSED','UNCERTAIN',f'Registration quality gate failed: {alignment.reason}')
     if e.quality_issue: return result('UNCERTAIN','NOT_ASSESSED','UNCERTAIN',e.quality_issue)
     # A changed reference is anomaly evidence, never proof of absence.
     changed=e.reference_mae is not None and e.reference_mae>=t.anomaly_mae and e.reference_changed_fraction>=t.anomaly_changed_fraction
     anomaly='DETECTED' if changed else ('NOT_DETECTED' if e.reference_mae is not None else 'NOT_ASSESSED')
-    peers=[p for p in all_evidence if p.stencil_id!=e.stencil_id and p.peer_group==e.peer_group and not p.quality_issue and p.edge_support>=t.present_edge and p.interior_range>=t.present_range and p.highlight_contrast>=15 and p.bbox_xywh and e.bbox_xywh and .45<=min(p.bbox_xywh[2:])/min(e.bbox_xywh[2:])<=2.2]
+    peers=[p for p in all_evidence if p.stencil_id!=e.stencil_id and p.peer_group==e.peer_group and not p.quality_issue and not p.head_conflict and p.edge_support>=t.present_edge and p.interior_range>=t.present_range and p.highlight_contrast>=15 and p.bbox_xywh and e.bbox_xywh and .45<=min(p.bbox_xywh[2:])/min(e.bbox_xywh[2:])<=2.2]
     fastener=e.category in ('bolt','nut','washer')
     if fastener and len(peers)>=2:
         if e.interior_range<=t.flat_range and e.edge_support<=t.flat_edge and abs(e.median_contrast)<=8:
@@ -49,5 +49,7 @@ def decide(component, evidence, all_evidence, alignment, thresholds=Thresholds()
     if e.category=='structure' and e.edge_support>=t.structural_edge:
         return result('PRESENT',anomaly,'ANOMALOUS' if changed else 'PRESENT','Expected structural boundary has strong observed edge support'+('; reference change detected' if changed else ''))
     if fastener and e.edge_support>=t.present_edge and e.interior_range>=t.present_range and e.highlight_contrast>=15:
+        if e.head_conflict:
+            return result('UNCERTAIN',anomaly,'ANOMALOUS' if changed else 'UNCERTAIN',e.head_conflict)
         return result('PRESENT',anomaly,'ANOMALOUS' if changed else 'PRESENT','Expected contour, interior texture and highlights support component presence'+('; reference change detected' if changed else ''))
     return result('UNCERTAIN',anomaly,'ANOMALOUS' if changed else 'UNCERTAIN','Reference appearance changed; presence not established' if changed else 'Visual evidence insufficient for presence or absence')

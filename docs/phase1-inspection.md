@@ -1,5 +1,7 @@
 # Phase 1: Structural inspection baseline
 
+This page records the Version 1 baseline. See the [Milestone 1 results](v2-progress.md#8-december-2026--milestone-1) for the current registration, correspondence and uncertainty changes.
+
 ## Pipeline
 
 The Phase 0 inventory is retained. For near-aligned images, a downscaled exterior silhouette is compared with physical-image edges via a distance transform. Identity is preferred when global and sector coverage pass; otherwise a bounded translation search is attempted. Mask transformations use nearest-neighbour interpolation. This is not full pose estimation; rotation, scale and perspective corrections are not implemented. Exterior edge proximity can be fooled by background edges and is not calibrated registration uncertainty.

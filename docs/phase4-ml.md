@@ -1,5 +1,7 @@
 # Phase 4 — Synthetic fastener evidence experiments
 
+This guide describes the original generator and training command. The [Milestone 2 results and commands](v2-progress.md#8-december-2026--milestone-2) cover the provenance-locked ablations, held-out stress cases and report replay. Use the locked evaluator for comparisons on the new stress set.
+
 Run from the existing project root and Python 3.12 virtual environment. Install `requirements-ml.txt` after Phase 3. The classical experiment does not need CUDA. Neural features optionally reuse the Phase 2 model cache; no images are sent to a remote service.
 
 ## Workflow (PowerShell)

@@ -23,6 +23,17 @@ def test_candidate_selection():
     assert mask_iou(expected,~expected)==0
 
 
+def test_invalid_sam_proposal_cannot_displace_a_usable_alternative():
+    expected=np.zeros((30,30),bool); expected[8:24,9:24]=True
+    valid=np.ones_like(expected); valid[:7,:]=False
+    mostly_outside=expected|~valid
+    lower_confidence=expected.copy(); lower_confidence[8,:]=False
+    chosen=choose_candidate([mostly_outside,lower_confidence],[.99,.70],expected,valid)
+    assert chosen[0]==1 and chosen[2]==1.
+    assert choose_candidate([mostly_outside],[.99],expected,valid) is None
+    assert choose_candidate([expected],[.99],np.zeros_like(expected),valid) is None
+
+
 def test_crop_coordinates():
     img=np.zeros((50,50,3),np.uint8); ids=np.zeros((50,50),np.uint8); ids[15:25,20:30]=3
     e=Evidence(3,'bolt','bolt',1,(20,15,10,10))

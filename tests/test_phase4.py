@@ -59,6 +59,7 @@ def test_grouped_training_and_shadow_scores(tmp_path):
         for i in range(8):
             missing=i%2==0
             rows.append(dict(sample_id=f'{group}{i}',assembly=group,source_image='test',source_id=group,stencil_id=i,defect='removed' if missing else 'normal',label='MISSING' if missing else 'PRESENT',source_approval='MANUAL',baseline_prediction='UNCERTAIN' if missing else 'PRESENT',quality_issue='',**{k:float(i%2)+.01*i for k in CORE},**{k:'' for k in NEURAL}))
+    rows.append({**rows[0], 'sample_id': 'held_out_stress_only', 'defect': 'rimmed_hole'})
     path=tmp_path/'features.csv'; write_csv(path,rows); out=tmp_path/'ml'; train(path,out)
     metrics=read_csv(out/'metrics.csv'); fitted=[r for r in metrics if r['model']!='classical_selective']
     assert len(fitted)==6 and all(int(r['train_count'])==8 and int(r['test_count'])==8 for r in fitted)

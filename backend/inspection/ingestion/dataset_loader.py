@@ -92,11 +92,18 @@ def discover(root: Path) -> list[Assembly]:
     if not mappings:
         raise ValueError(f'No supported mapping JSON found in {root}')
     result = []
+    assembly_ids = set()
     for mapping in mappings:
         folder = mapping.parent
         named_mask, specs = parse_mapping(mapping)
-        files = {p.name.casefold(): p for p in folder.iterdir() if p.is_file()}
-        if mapping.name == '0000.json':
+        files = {}
+        for path in folder.iterdir():
+            if path.is_file():
+                key = path.name.casefold()
+                if key in files:
+                    raise ValueError(f'{folder}: ambiguous case-insensitive filename {path.name}')
+                files[key] = path
+        if mapping.name.casefold() == '0000.json':
             cad = files.get('fg_00.png')
             real = sorted(p for k, p in files.items() if k.startswith('bg_00') and p.suffix.lower() in ('.png', '.jpg', '.jpeg'))
             candidates = [p for k,p in files.items() if k.startswith('mask_') and p.suffix.lower() in ('.png','.bmp')]
@@ -116,5 +123,11 @@ def discover(root: Path) -> list[Assembly]:
             warnings.append(f'Mapping references {named_mask}; resolved to {mask.name}')
         if cad is None or not real:
             raise ValueError(f'{mapping}: missing CAD or physical image')
+        if len({p.stem.casefold() for p in real}) != len(real):
+            raise ValueError(f'{mapping}: physical image stems must be unique per assembly')
+        key = assembly_id.casefold()
+        if key in assembly_ids:
+            raise ValueError(f'{mapping}: duplicate assembly identifier {assembly_id}')
+        assembly_ids.add(key)
         result.append(Assembly(assembly_id, cad, mask, mapping, tuple(real), specs, tuple(warnings)))
     return result

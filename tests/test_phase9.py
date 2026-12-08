@@ -31,6 +31,9 @@ def test_component(catalog):
 def test_scope_conflict(catalog):
     assert any('conflicts' in w for w in ask(catalog,'Why component 1?',component_id=3)['warnings'])
 
+def test_not_present_uses_missing_predictions(catalog):
+    assert ask(catalog,'How many components are not present?')['answer'] == ask(catalog,'How many components are missing?')['answer']
+
 def test_docs(catalog):
     r=ask(catalog,'What equipment for millimetre measurements?'); assert r['route']=='documents' and 'calibrated cameras' in r['answer']
 
@@ -75,3 +78,35 @@ def test_stale_comparison_does_not_override_missing_query(catalog):
     r=ask(catalog,'Which components are missing?',compare_run_id=RUN)
     assert '#1 Bolt' in r['answer'] and len(r['sources'])==1
     assert any('Comparison selection ignored' in w for w in r['warnings'])
+
+
+def test_follow_up_keeps_explicit_inspection_scope(catalog):
+    first=ask(catalog,'Explain component 1')
+    followed=answer(*catalog,Question(question='Why is it missing?',context=first['context']))
+    assert 'Empty hole' in followed['answer'] and followed['context']['component_id']==1
+    with pytest.raises(LookupError):
+        answer(*catalog,Question(question='Why is it missing?',run_id='c'*32,image_id='0001',context=first['context']))
+
+
+def test_compound_status_counts(catalog):
+    r=ask(catalog,'How many are missing and not_visible?')
+    assert 'MISSING 1' in r['answer'] and 'NOT_ASSESSABLE 1' in r['answer']
+
+
+def test_verified_model_sentences_and_cloud_guard(catalog,monkeypatch):
+    from backend.copilot import service
+    import json
+    calls=[]
+    def response(path, body=None, **_):
+        calls.append(path)
+        if path=='/api/tags':
+            return {'models':[{'name':'demo:latest','size':42}]}
+        return {'message':{'content':json.dumps({'selections':[{'id':1,'sentence':1}]})}}
+    monkeypatch.setenv('CADINSPECT_OLLAMA_MODEL','demo')
+    monkeypatch.setattr(service,'ollama_json',response)
+    r=ask(catalog,'What equipment for millimetre measurements?',mode='local')
+    assert r['mode']=='local_extract' and r['answer'].endswith('physical scale. [1]')
+    monkeypatch.setenv('CADINSPECT_OLLAMA_MODEL','demo:cloud')
+    calls.clear()
+    assert ask(catalog,'What equipment for millimetre measurements?',mode='local')['mode']=='offline'
+    assert calls==[]
