@@ -295,9 +295,11 @@ def answer(store, project, index, q: Question):
         else: lines.append('No provisional displacement available.')
         warnings.append('Candidate identity and physical calibration are unverified.')
         return finish()
+    # Normalize negated presence before matching the positive status term.
+    status_text = re.sub(r'\bnot[ _-]+present\b','absent',text)
     filters = {'MISSING':r'\b(missing|absent)\b','NOT_ASSESSABLE':r'not[ _-](visible|assessable)|\bhidden\b',
                'UNCERTAIN':r'\b(uncertain|manual|review)\b','PRESENT':r'\bpresent\b'}
-    requested = {status for status, pattern in filters.items() if re.search(pattern,text)}
+    requested = {status for status, pattern in filters.items() if re.search(pattern,status_text)}
     if re.search(r'could not be inspected|not inspected|unassessable',text):
         requested.update(('UNCERTAIN','NOT_ASSESSABLE'))
     if requested:

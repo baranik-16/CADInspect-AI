@@ -152,3 +152,7 @@ Ten frontend tests, strict type checking, the production build, the smoke check 
 | 6 · Workstation implementation | Complete for the local prototype |
 | 7 · Research validation and release verification | Backend and workstation validation complete for the documented datasets |
 | 8 · Documentation and submission preparation | Technical handoff and workstation screenshots complete. Final submission packaging remains separate. |
+
+## 8 December 2026 · Final release review
+
+The [release review](v2-release-review.md) records assignment compliance, the Version 1 comparison, fresh adaptive CUDA evidence and recruitment readiness. Fixed the structured Copilot query for negated presence and added its regression test. The remaining Python advisories and metrology evidence are deployment limitations.

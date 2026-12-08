@@ -25,4 +25,6 @@ CAD-only mode must not rely on a known-good photograph. Reference-assisted mode 
 
 The local implementation includes dataset validation, bounded CAD-to-photo registration, structural inspection, cached neural evidence, budgeted verification and guarded fusion. FastAPI stores run progress, reports and human reviews in SQLite. PNGs stay in run folders. The read-only Copilot uses scoped SQLite queries and project documents. Its optional local model selects cited excerpts.
 
-The progress, trace, geometry and Copilot fields are additive. The separate calibrated 3D design is described in [dimensional inspection](dimensional-inspection.md).
+The API persists additive progress, trace, geometry and Copilot fields. The workstation reads saved runs through the same API and keeps the current run, image and expected stencil as navigation context. Human reviews append to SQLite apart from machine decisions. Copilot routes numeric inspection questions to structured records. For documentary questions, lexical and latent semantic retrieval provides the cited text, and the optional local model selects exact excerpts. Retrieval remains available when the model is unavailable.
+
+Geometry reuses the inspection registration and withholds measurements when candidate support or correspondence is insufficient. The separate calibrated 3D design is described in [dimensional inspection](dimensional-inspection.md). See the [Version 2 release review](v2-release-review.md) for verified behavior and deployment limits.

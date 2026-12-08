@@ -1,4 +1,4 @@
-# CADInspect AI
+# CADInspect AI 2.0
 
 CAD-guided visual inspection workstation for industrial assembly quality assurance. Given a photograph, CAD rendering, instance-ID stencil and JSON component mapping, the engine reports expected component presence, missing locations, uncertain evidence and provisional geometric deviations. It retains the original machine result when a reviewer adds a decision.
 
@@ -20,7 +20,14 @@ flowchart TD
  J --> K[Optional local Ollama cited excerpts]
 ```
 
-Three profiles: classical CPU screening, adaptive verification, and exhaustive neural geometry. The adaptive profile uses structural evidence and can consult a locally trained classical classifier. Neural checkpoints are loaded from the local Hugging Face cache. The learned Q-policy is an offline experiment, not a deployed controller.
+The classical profile runs on CPU with OpenCV. Adaptive verification chooses bounded evidence acquisitions through LangGraph. Exhaustive inspection adds cached DINOv2 and SAM evidence and provisional geometry. The experimental classifier remains in shadow mode, and the Q-learning policy runs only in offline experiments.
+
+## Assignment deliverables
+
+- **Component presence inspection.** The CLI and workstation take a photograph, CAD render, instance stencil and JSON mapping. They report every expected ID, highlight present parts in both images and mark the projected locations of missing parts in the photograph. Uncertain or hidden components retain separate statuses.
+- **Dimensional inspection design.** The [calibrated 3D architecture](docs/dimensional-inspection.md) describes pose, correspondence, deviation measurement, calibration and tolerance decisions. The available prototype screens pixel displacement and relative size.
+
+[Version 2 release review](docs/v2-release-review.md) compares the verified implementation with the `v1.0.0` baseline.
 
 ## Windows quick start
 
@@ -38,13 +45,13 @@ In a second terminal:
 
 ```powershell
 Set-Location frontend
-Copy-Item .env.example .env.local
-npm ci
-npm run build
-npm run dev
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm.cmd ci
+npm.cmd run build
+npm.cmd run start
 ```
 
-Open http://127.0.0.1:3000. Register the local ZIP from Datasets and run Classical with CPU. Open the API reference at http://127.0.0.1:8000/docs. Run npm run smoke after a run completes. Keep both services local; there is no authentication. `npm ci` requires the committed package-lock.json. For an existing installation, do not overwrite `.env.local` or recreate the virtual environment.
+Open the [workstation](http://127.0.0.1:3000/) and register the authorised ZIP from Datasets. Choose Classical and CPU, start the run, then open each assembly in Inspection Studio. Run `npm.cmd run smoke` after a job completes. The [local API reference](http://127.0.0.1:8000/docs) documents the endpoints. Keep both services on loopback. The application is single-user, and the [release review](docs/v2-release-review.md) records unresolved Python advisories.
 
 GPU setup, offline checkpoint preparation and classifier training are documented below. Optional copilot: install Ollama, pull `qwen2.5:3b`, and set `$env:CADINSPECT_OLLAMA_MODEL = 'qwen2.5:3b'` before starting Uvicorn. Structured questions do not require a language model.
 
@@ -77,7 +84,7 @@ Each inspection produces JSON, CSV and annotated CAD/photograph views. Dashed ph
 
 See the [Version 2 technical progress record](docs/v2-progress.md) for paired registration, fusion, supervisor and backend checks.
 
-On the supplied five photographs (two assemblies, 160 component-image records), historical CAD-only classical predictions were 60 present, 4 missing, 74 uncertain and 22 not visible. Adaptive inspection retained four missing predictions but increased uncertainty to 79. Exhaustive fusion returned 59 present statuses, one anomaly, four missing, 74 uncertain and 22 not visible. These are prediction counts, not accuracy. The best mean held-out synthetic missing F1 was 0.7083 for classical logistic regression; two assemblies and provisional source labels limit generalisation. Q-learning was less effective and remains undeployed. Single-run hybrid timing fell from 84.416 s to 35.750 s in the adaptive profile on the development laptop, but the outputs differ and repeat benchmarking is required. Exhaustive geometry produced 59 provisional candidate measurements, not verified millimetre measurements. Independent visual review is required before reporting real-image metrics.
+The supplied development set has five photographs from two assemblies and 160 component-image records. In the 60 binary-labelled records, all three profiles found the four labelled missing examples. Decisive coverage on that subset was 59/60 for classical and exhaustive, and 55/60 for adaptive. The remainder of the dataset included 78 unsure and 22 not-visible labels. The reviewed subset is too small and closely tied to development to establish generalisation. The paired Version 1 and Version 2 runs preserved the recorded component decisions. See the [release review](docs/v2-release-review.md) for the registration comparison, negative ML results and screening limits.
 
 ## Data handling
 

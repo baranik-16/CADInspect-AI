@@ -31,6 +31,9 @@ def test_component(catalog):
 def test_scope_conflict(catalog):
     assert any('conflicts' in w for w in ask(catalog,'Why component 1?',component_id=3)['warnings'])
 
+def test_not_present_uses_missing_predictions(catalog):
+    assert ask(catalog,'How many components are not present?')['answer'] == ask(catalog,'How many components are missing?')['answer']
+
 def test_docs(catalog):
     r=ask(catalog,'What equipment for millimetre measurements?'); assert r['route']=='documents' and 'calibrated cameras' in r['answer']
 
