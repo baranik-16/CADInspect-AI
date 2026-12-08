@@ -2,6 +2,13 @@
 
 CAD-guided visual inspection workstation for industrial assembly quality assurance. Given a photograph, CAD rendering, instance-ID stencil and JSON component mapping, the engine reports expected component presence, missing locations, uncertain evidence and provisional geometric deviations. It retains the original machine result when a reviewer adds a decision.
 
+## Assignment deliverables
+
+1. **Working component inspection.** The CLI and workstation report every expected stencil ID, highlight present components in both images and mark the expected locations of missing components in the photograph. Hidden and uncertain components have separate statuses.
+2. **Dimensional inspection architecture.** The [proposed calibrated 3D design](docs/dimensional-inspection.md) covers physical capture, pose, correspondence, measurements, uncertainty and documented tolerance decisions. The working prototype provides a provisional image-space screen.
+
+The [Version 2 release review](docs/v2-release-review.md) documents both assembly cases, the comparison with `v1.0.0`, and the evidence limits.
+
 ## Architecture
 
 ```mermaid
@@ -21,13 +28,6 @@ flowchart TD
 ```
 
 The classical profile runs on CPU with OpenCV. Adaptive verification chooses bounded evidence acquisitions through LangGraph. Exhaustive inspection adds cached DINOv2 and SAM evidence and provisional geometry. The experimental classifier remains in shadow mode, and the Q-learning policy runs only in offline experiments.
-
-## Assignment deliverables
-
-- **Component presence inspection.** The CLI and workstation take a photograph, CAD render, instance stencil and JSON mapping. They report every expected ID, highlight present parts in both images and mark the projected locations of missing parts in the photograph. Uncertain or hidden components retain separate statuses.
-- **Dimensional inspection design.** The [calibrated 3D architecture](docs/dimensional-inspection.md) describes pose, correspondence, deviation measurement, calibration and tolerance decisions. The available prototype screens pixel displacement and relative size.
-
-[Version 2 release review](docs/v2-release-review.md) compares the verified implementation with the `v1.0.0` baseline.
 
 ## Windows quick start
 
@@ -53,7 +53,7 @@ npm.cmd run start
 
 Open the [workstation](http://127.0.0.1:3000/) and register the authorised ZIP from Datasets. Choose Classical and CPU, start the run, then open each assembly in Inspection Studio. Run `npm.cmd run smoke` after a job completes. The [local API reference](http://127.0.0.1:8000/docs) documents the endpoints. Keep both services on loopback. The application is single-user, and the [release review](docs/v2-release-review.md) records unresolved Python advisories.
 
-GPU setup, offline checkpoint preparation and classifier training are documented below. Optional copilot: install Ollama, pull `qwen2.5:3b`, and set `$env:CADINSPECT_OLLAMA_MODEL = 'qwen2.5:3b'` before starting Uvicorn. Structured questions do not require a language model.
+The core workflow runs without downloaded checkpoints or an LLM. For GPU and cached checkpoints, follow the [vision setup guide](docs/phase2-vision.md). For optional document excerpt selection, install Ollama, pull `qwen2.5:3b`, and set `$env:CADINSPECT_OLLAMA_MODEL = 'qwen2.5:3b'` before starting Uvicorn. Structured inspection questions are answered from saved records.
 
 ## Inspection CLI
 

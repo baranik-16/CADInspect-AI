@@ -6,15 +6,16 @@ The implemented screen uses the stored CAD-to-photo registration, original-image
 
 ## Calibrated 3D production architecture
 
+This is the proposed production design for the second assignment problem. It requires calibrated capture, engineering tolerances and traceable reference measurements.
+
 ```mermaid
-flowchart TD
- A[STEP or native CAD with dimensions and tolerances] --> D[CAD reference geometry]
- B[Calibrated multi-view RGB or depth capture] --> C[Pose estimation and reconstruction]
- C --> E[Global registration and ICP refinement]
- D --> E
- E --> F[Component correspondence and metrology]
- F --> G[Uncertainty and tolerance evaluation]
- G --> H[Pass, fail or review plus deviation map]
+flowchart LR
+    CAD["STEP or native CAD<br/>Datums and tolerances"] --> Align["Datum registration<br/>ICP refinement"]
+    Capture["Calibrated multi-view<br/>RGB or depth capture"] --> Reconstruct["Pose and 3D<br/>reconstruction"]
+    Reconstruct --> Align
+    Align --> Measure["Component correspondence<br/>and measurement"]
+    Measure --> Decide["Uncertainty and<br/>tolerance decision"]
+    Decide --> Report["Pass, fail or review<br/>with deviation map"]
 ```
 
 1. Ingest CAD geometry, engineering datum definitions, nominal dimensions and tolerances; maintain units and revisions.
