@@ -1,6 +1,6 @@
 # CADInspect AI 2.0
 
-CAD-guided visual inspection workstation for industrial assembly quality assurance. Given a photograph, CAD rendering, instance-ID stencil and JSON component mapping, the engine reports expected component presence, missing locations, uncertain evidence and provisional geometric deviations. It retains the original machine result when a reviewer adds a decision.
+CADInspect AI compares a photo of a physical assembly with its CAD rendering to answer **which expected parts are present, which appear to be missing, and which need a closer look**. An instance-ID stencil identifies each expected region in the CAD view, and a JSON mapping gives each region its component name. The local workstation shows the two views side by side, lets a reviewer inspect evidence for each decision, and preserves the machine result alongside any human review.
 
 ## Assignment deliverables
 
@@ -9,25 +9,58 @@ CAD-guided visual inspection workstation for industrial assembly quality assuran
 
 The [Version 2 release review](docs/v2-release-review.md) documents both assembly cases, the comparison with `v1.0.0`, and the evidence limits.
 
+## How an inspection works
+
+1. **Register the images.** In **Datasets**, register the authorised ZIP and start an inspection. The engine validates the four inputs and estimates CAD-to-photo alignment. Quality checks can withhold physical overlays when alignment fails.
+2. **Find and match evidence.** The engine projects the expected stencil regions into the photo and looks for local structural cues, such as the outline of a bolt head or the appearance of an empty hole. Spatial gates constrain matches, and one-to-one assignment allows candidates to stay unmatched when repeated parts are ambiguous.
+3. **Check uncertain cases.** The Classical profile uses OpenCV on CPU. Adaptive uses LangGraph to select, execute and verify additional evidence within a budget. Exhaustive can add cached DINOv2 descriptors and SAM segmentation candidates. A mask alone does not establish presence.
+4. **Inspect the result.** In **Inspection Studio**, select a completed run and image, then choose a component to compare its CAD and photo evidence. Missing overlays mark the expected location. Uncertain and not-visible results remain separate, so a hidden part does not count as missing. Geometry shows supported measurements in image space.
+5. **Review and export.** Add a review decision, open the saved report, or ask **Copilot** about the selected run. Copilot reads stored inspection facts and cites its sources. It can also retrieve documentation and optionally use a local Ollama model to select relevant excerpts.
+
+## Demo screenshots
+
+These screenshots come from the running Version 2 workstation. They show saved results, traces and aggregate metrics. The assignment photos and CAD inputs are kept private.
+
+### Adaptive verification
+
+![Agent observability showing a LangGraph execution timeline, tool budget, stopping reason and evidence](docs/demo/agent-observability.jpg)
+
+The agent used nine of twelve available attempts on this image and stopped when the queue was complete. Selecting a step shows why that tool ran and what it measured.
+
+### Inspection Copilot
+
+![Inspection Copilot reporting two missing component predictions with citations from the selected report](docs/demo/inspection-copilot.jpg)
+
+In offline evidence mode, Copilot reports two missing component predictions and cites the image report and both component records.
+
+### Evaluation
+
+![Research dashboard comparing decisive coverage across three profiles on 60 labelled development records](docs/demo/reviewed-evaluation.jpg)
+
+The evaluation view shows decisive coverage and the review counts behind it. Coverage is the share of labelled records that received a present or missing decision.
+
 ## Architecture
 
 ```mermaid
 flowchart TD
- A[Photo CAD stencil JSON] --> B[Validated ingestion and registration]
- B --> C[OpenCV structural evidence]
- C --> D[Optional DINOv2 and SAM]
- C --> E[Adaptive LangGraph supervisor]
- E --> D
- D --> F[Guarded fusion and correspondence]
- C --> F
- F --> G[Reports and provisional geometry]
- G --> H[FastAPI and SQLite]
- H --> I[Next.js workstation]
- H --> J[Read-only SQLite and hybrid document retrieval]
- J --> K[Optional local Ollama cited excerpts]
+ UI[Next.js workstation] -->|Start job or view result| API[FastAPI]
+ API --> Input[Photo, CAD, stencil and JSON]
+ Input --> Register[Validate input and register images]
+ Register --> CV[OpenCV structural evidence]
+ CV --> Fusion[Candidate matching and guarded fusion]
+ CV --> Agent[Optional adaptive LangGraph supervisor]
+ Agent --> Fusion
+ CV --> Models[Optional cached DINOv2 and SAM]
+ Models --> Fusion
+ Fusion --> Result[Component decisions, overlays and provisional geometry]
+ Result --> Store[SQLite records and PNG artifacts]
+ Store --> API
+ Store --> Copilot[Read-only grounded Copilot]
+ Docs[Project documentation] --> Copilot
+ Copilot --> API
 ```
 
-The classical profile runs on CPU with OpenCV. Adaptive verification chooses bounded evidence acquisitions through LangGraph. Exhaustive inspection adds cached DINOv2 and SAM evidence and provisional geometry. The experimental classifier remains in shadow mode, and the Q-learning policy runs only in offline experiments.
+[`backend/inspection`](backend/inspection) handles registration, evidence and decisions. [`backend/api`](backend/api) manages jobs and report access. It persists run and review records in SQLite and keeps exported images in run folders. [`frontend`](frontend) provides the Next.js workstation. Copilot answers numeric inspection questions from stored records and retrieves project documentation for explanations. The experimental classifier remains in shadow mode, and the Q-learning policy runs only in offline experiments. See the [system architecture](docs/architecture.md) for details and the [calibrated 3D design](docs/dimensional-inspection.md#calibrated-3d-production-architecture) for the proposed capture and measurement system.
 
 ## Windows quick start
 
